@@ -5,7 +5,6 @@ from scipy.special import comb
 from sklearn.preprocessing import OneHotEncoder, Normalizer
 from sklearn.cluster import KMeans
 from sklearn.decomposition import PCA
-import skfuzzy
 
 from .utils import scipy_sparse_matrix_to_torch_sparse
 from .persistence_based_clustering import persistence_based_flattening
@@ -208,6 +207,13 @@ def fuzzy_cover_from_kmeans(pointcloud, n_clusters, seed=None):
 
 
 def fuzzy_cover_from_fuzzycmeans(pointcloud, n_clusters, seed=None):
+    try:
+        import skfuzzy
+    except ImportError as exc:
+        raise ImportError(
+            "Fuzzy c-means requires scikit-fuzzy. Install shapediscover[extras]."
+        ) from exc
+
     _, fuzzy_clustering, _, _, _, _, _ = skfuzzy.cluster.cmeans(
         pointcloud.T, n_clusters, 2, error=0.005, maxiter=1000, init=None
     )
