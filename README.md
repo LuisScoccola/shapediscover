@@ -45,11 +45,14 @@ Recovering the topology of a two-dimensional sphere.
 We choose a cover with 25 elements for illustration purposes, but ShapeDiscover recovers the correct topology with as few as 5 cover elements.
 
 ```python
-from shapediscover import ShapeDiscoverLite, FuzzyCoverPersistence
 import gudhi
-from synthetic_data import sphere
+import matplotlib.pyplot as plt
+import numpy as np
 
-X = sphere(2000, 2)
+from shapediscover import FuzzyCoverPersistence, ShapeDiscoverLite
+
+X = np.random.default_rng(0).normal(size=(2000, 3))
+X /= np.linalg.norm(X, axis=1, keepdims=True)
 coverer = ShapeDiscoverLite(25)
 fuzzy_cover = coverer.fit_transform(X)
 
@@ -58,7 +61,7 @@ gudhi.plot_persistence_barcode(persistence_barcode)
 plt.show()
 ```
 
-![Alt text](https://github.com/LuisScoccola/shapediscover/blob/main/docs/figures/sphere_barcode.png)
+![Persistence barcode for the sphere example](docs/figures/sphere_barcode.png)
 
 ### Visualization
 
@@ -66,14 +69,16 @@ This example visualizes the MNIST handwritten digits dataset.
 Install the optional dependencies with `pip install ".[extras,viz]"`.
 
 ```python
-from shapediscover import plot_nerve
+import numpy as np
 import torchvision
+
+from shapediscover import ShapeDiscoverLite, plot_nerve
 
 mnist_dataset = torchvision.datasets.MNIST(root="./datasets", download=True)
 X = np.array([np.array(image_label[0]).flatten() for image_label in mnist_dataset])
 y = np.array([image_label[1] for image_label in mnist_dataset])
 
-coverer = ShapeDiscoverLite(10,regularization=40)
+coverer = ShapeDiscoverLite(10, regularization=40)
 fuzzy_cover = coverer.fit_transform(X)
 plot_nerve(fuzzy_cover, threshold=0.8, interactive=True, max_vertex_size=0.8, labels=y)
 ```

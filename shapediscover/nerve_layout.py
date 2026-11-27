@@ -17,55 +17,19 @@ def nerve_layout(fuzzy_cover, threshold, method=None, seed=0):
             "Nerve layout requires networkx. Install shapediscover[viz]."
         ) from exc
 
-    # turn fuzzy cover to cover
-    thresholded_fuzzy_cover, non_zero_indices = threshold_fuzzy_cover(
-        fuzzy_cover, threshold
-    )
+    thresholded_fuzzy_cover, _ = threshold_fuzzy_cover(fuzzy_cover, threshold)
+    n_vertices = len(thresholded_fuzzy_cover)
+    if n_vertices == 0:
+        return np.empty((0, 2)), thresholded_fuzzy_cover
 
-    n_vertices = thresholded_fuzzy_cover.shape[0]
-
-    # compute edge weights
-    at_least_one_point = 1
-    edges, intersection_sizes = fuzzy_cover_to_weighted_edges(
-        thresholded_fuzzy_cover, min_weight=at_least_one_point
-    )
-    adjacency_matrix = np.zeros((n_vertices, n_vertices), dtype=float)
-    for (i, j), intersection_size in zip(edges, intersection_sizes):
-        #adjacency_matrix[i, j] = intersection_size
-        adjacency_matrix[i, j] = 1
-
-    # take log of intersection sizes
-    #adjacency_matrix[adjacency_matrix > 0] = np.log(
-    #    adjacency_matrix[adjacency_matrix > 0]
-    #)
-    #adjacency_matrix = adjacency_matrix / np.where(
-    #    np.max(adjacency_matrix, axis=1) > 0, np.max(adjacency_matrix, axis=1), 1
-    #)
-
-    # build networkx graph
-    weights = np.full_like(intersection_sizes,1)
-    edges_weights = [
-        (i, j, {"weight": str(weight)}) for (i, j), weight in zip(edges, weights)
-    ]
+    edges, _ = fuzzy_cover_to_weighted_edges(thresholded_fuzzy_cover)
     graph = nx.Graph()
-    vertices = list(range(n_vertices))
-
-    graph.add_nodes_from(vertices)
-    graph.add_edges_from(edges_weights)
-
-    
-    initial_positions_dict = nx.spectral_layout(graph)
-    #initial_positions = np.array([initial_positions_dict[i] for i in range(n_vertices)])
-    #final_positions = fruchterman_reingold_networkx(adjacency_matrix,initial_positions,repulsion,n_iterations,)
-
-    final_positions_dict = nx.spring_layout(
-        graph, pos=initial_positions_dict, iterations=100, seed=seed
-        #graph, iterations=50, seed=seed
+    graph.add_nodes_from(range(n_vertices))
+    graph.add_edges_from(edges)
+    positions = nx.spring_layout(
+        graph, pos=nx.spectral_layout(graph), iterations=100, seed=seed
     )
-
-    final_positions_array = np.array(
-        [final_positions_dict[i] for i in range(len(final_positions_dict))]
-    )
+    final_positions_array = np.array([positions[i] for i in range(n_vertices)])
 
     return final_positions_array, thresholded_fuzzy_cover
 

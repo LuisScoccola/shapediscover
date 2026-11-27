@@ -28,7 +28,7 @@ class FilteredComplex:
         simplicial_complex = self.cut(threshold)
 
         if len(simplicial_complex) >= 1:
-            vertices = simplicial_complex[0]
+            vertices = simplicial_complex[0].ravel()
         else:
             vertices = []
         if len(simplicial_complex) >= 2:

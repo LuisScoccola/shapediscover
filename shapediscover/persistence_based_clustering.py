@@ -134,15 +134,11 @@ def _main_loop_persistence_based_flattening(
                     clusters_died[rxy] = True
                 # if only one of them is dead
                 else:
-                    # we make it so that ry already died and rx just died
-                    if clusters_died[rx]:
-                        x, y = y, x
-                        rx, ry = ry, rx
-                    # if x has lived for longer than the threshold, have it as a flat cluster
-                    if clusters_birth[rx] - threshold > merge_height:
-                        c = dynamic_partition_subset(uf, x)
+                    live, representative = (y, ry) if clusters_died[rx] else (x, rx)
+                    if clusters_birth[representative] - threshold > merge_height:
+                        c = dynamic_partition_subset(uf, live)
                         clusters[c] = current_cluster
-                        births[current_cluster] = clusters_birth[rx]
+                        births[current_cluster] = clusters_birth[representative]
                         deaths[current_cluster] = merge_height
                         sizes[current_cluster] = len(c)
                         current_cluster += 1
