@@ -19,7 +19,7 @@ dependencies = [
     "scipy",
     "numba",
     "matplotlib",
-    "scikit-learn",
+    "scikit-learn>=1.6",
     "torch",
     "umap-learn",
     "gudhi",

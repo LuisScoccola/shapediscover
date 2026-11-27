@@ -1,17 +1,18 @@
-import tempfile
+from base64 import b64encode
+from io import BytesIO
+from itertools import combinations
 from pathlib import Path
 
-import numpy as np
-import matplotlib.pyplot as plt
-import itertools
 import gudhi
+import matplotlib.pyplot as plt
+import numpy as np
 from sklearn.preprocessing import LabelEncoder
 
 from .fuzzy_cover import (
     fuzzy_cover_to_filtered_complex,
-    threshold_fuzzy_cover,
-    fuzzy_cover_with_labels_to_fractions,
     fuzzy_cover_to_weighted_edges,
+    fuzzy_cover_with_labels_to_fractions,
+    threshold_fuzzy_cover,
 )
 from .nerve_layout import nerve_layout
 
@@ -20,146 +21,7 @@ def ith_letter(i):
     n_letters = 26
     if i <= n_letters - 1:
         return chr(ord("A") + i)
-    else:
-        return chr(ord("a") + i - n_letters)
-
-
-def shapediscover_plot(
-    shapediscover,
-    X,
-    y=None,
-    cover_threshold=0.5,
-    plot_subfunctions=None,
-    dimension_simplicial_complex=2,
-    figsize=(15, 4),
-    point_size=1,
-    max_vertex_size=0.1,
-    interactive=False,
-    dummy_legend=False,
-    seed=0,
-    plot_name=None,
-):
-
-    # Function for plotting multiple things from the pipeline output
-    # Run things on plot_subfunctions; default is all
-    if plot_subfunctions is None:
-        plot_subfunctions = [
-            "initialization_precover",
-            "precover",
-            "fuzzy_cover",
-            "cover",
-            "nerve",
-            "barcode",
-        ]
-
-    # Initialization precover
-    if "initialization_precover" in plot_subfunctions:
-        if shapediscover.initialization_precover_ is None:
-            raise Exception("Must fit the ShapeDiscover object.")
-
-        plot_pointcloud_with_function(
-            X,
-            shapediscover.initialization_precover_,
-            point_size=point_size,
-            figsize=figsize,
-        )
-        print("initialization precover")
-        plt.show()
-
-    # Precover
-    if "precover" in plot_subfunctions:
-        if shapediscover.precover_ is None:
-            raise Exception("Must fit the ShapeDiscover object.")
-
-        plot_pointcloud_with_function(
-            X,
-            shapediscover.precover_,
-            point_size=point_size,
-            figsize=figsize,
-        )
-        print("output precover")
-        plt.show()
-
-    # Fuzzy Cover
-    if "fuzzy_cover" in plot_subfunctions:
-        if shapediscover.cover_ is None:
-            raise Exception("Must fit the ShapeDiscover object.")
-
-        plot_pointcloud_with_function(
-            X,
-            shapediscover.cover_,
-            point_size=point_size,
-            figsize=figsize,
-        )
-        print("output fuzzy cover")
-        plt.show()
-
-    # Cover
-    if "cover" in plot_subfunctions:
-        if shapediscover.cover_ is None:
-            raise Exception("Must fit the ShapeDiscover object.")
-
-        thresholded_fuzzy_cover = threshold_fuzzy_cover(
-            shapediscover.cover_, cover_threshold
-        )[0]
-
-        if plot_name:
-            plot_name_cover = plot_name + "_cover"
-        else:
-            plot_name_cover = None
-        plot_pointcloud_with_function(
-            X,
-            thresholded_fuzzy_cover,
-            point_size=point_size,
-            figsize=figsize,
-            enumerate_plots=True,
-            plot_name=plot_name_cover,
-        )
-        # for i, size in enumerate(np.sum(thresholded_fuzzy_cover, axis=1)):
-        #    print(ith_letter(i), size)
-        print("output cover")
-        plt.show()
-
-    # Nerve
-    if "nerve" in plot_subfunctions:
-        if shapediscover.cover_ is None:
-            raise Exception("Must fit the ShapeDiscover object.")
-
-        if plot_name:
-            plot_name_nerve = plot_name + "_nerve"
-        else:
-            plot_name_nerve = None
-
-        plot_nerve(
-            shapediscover.cover_,
-            cover_threshold,
-            labels=y,
-            max_dimension=dimension_simplicial_complex,
-            max_vertex_size=max_vertex_size,
-            seed=seed,
-            dummy_legend=dummy_legend,
-            interactive=interactive,
-            plot_name=plot_name_nerve,
-        )
-        print("nerve of fuzzy cover by thresholding at", cover_threshold)
-        plt.show()
-
-    # Persistence barcode
-    if "barcode" in plot_subfunctions:
-        if shapediscover.gudhi_persistence_diagram_ is None:
-            raise Exception(
-                "Must call fit_persistence() on the ShapeDiscover object first."
-            )
-
-        print("barcode of fuzzy cover")
-        if plot_name:
-            plot_name_pd = plot_name + "_pd"
-        else:
-            plot_name_pd = None
-        plot_persistence_barcode(
-            shapediscover.gudhi_persistence_diagram_, plot_name=plot_name_pd
-        )
-        plt.show()
+    return chr(ord("a") + i - n_letters)
 
 
 def plot_losses(historical_losses, losses_names, from_onwards=0, figsize=(10, 2)):
@@ -188,123 +50,65 @@ def plot_pointcloud_with_function(
     enumerate_plots=False,
     plot_name=None,
 ):
-    figsize = (10, 6)
-    n_cover_elements = covers.shape[0]
-    max_per_row = 6
-    if n_cover_elements <= max_per_row:
-        fig, axs = plt.subplots(1, n_cover_elements, figsize=figsize)
+    if isinstance(covers, np.matrix) or not hasattr(covers, "shape") or not hasattr(covers, "__getitem__"):
+        covers = np.asarray(covers)
+    if len(covers.shape) == 1:
+        n_cover_elements = covers.shape[0]
+        memberships = (covers[i] for i in range(n_cover_elements))
     else:
-        n_rows = n_cover_elements // max_per_row
-        fig, axs = plt.subplots(n_rows + 1, max_per_row, figsize=figsize)
-        axs = [ax for row_of_axs in axs for ax in row_of_axs]
-
-    # fig.subplots_adjust(left=0, bottom=0, right=1, top=1, wspace=0, hspace=0)
-    for i, ax in enumerate(axs):
+        n_cover_elements = covers.shape[1]
+        if hasattr(covers, "iloc"):
+            memberships = (covers.iloc[:, i] for i in range(n_cover_elements))
+        elif len(covers.shape) == 2 and hasattr(covers, "T"):
+            cover_rows = covers.T
+            memberships = (cover_rows[i] for i in range(n_cover_elements))
+        else:
+            memberships = (covers[:, i] for i in range(n_cover_elements))
+    n_columns = min(n_cover_elements, 6)
+    n_rows = (n_cover_elements + n_columns - 1) // n_columns
+    fig, axes = plt.subplots(n_rows, n_columns, figsize=figsize, squeeze=False)
+    for i, ax in enumerate(axes.flat):
         if i < n_cover_elements:
             ax.scatter(
-                pointcloud[:, 0],
-                pointcloud[:, 1],
-                c=covers[i],
-                s=point_size,
-                vmin=0,
-                vmax=1,
+                pointcloud[:, 0], pointcloud[:, 1], c=next(memberships), s=point_size, vmin=0, vmax=1
             )
             if enumerate_plots:
-                ax.title.set_text(ith_letter(i))
+                ax.set_title(ith_letter(i))
         else:
             ax.axis("off")
-        ax.get_xaxis().set_ticks([])
-        ax.get_yaxis().set_ticks([])
+        ax.set_xticks([])
+        ax.set_yticks([])
         ax.set_aspect("equal")
 
     fig.tight_layout()
     if plot_name:
-        plt.savefig(
-            plot_name + ".png",
-            format="png",
-            bbox_inches="tight",
-            dpi=150,
-        )
-
+        fig.savefig(f"{plot_name}.png", bbox_inches="tight", dpi=150)
     return fig
 
 
-def scatter_letters(positions, letters, ax):
-    for pos, letter in zip(positions, letters):
-        ax.annotate(letter, pos)
-
-
-def plot_2d_simplicial_complex(
-    simplices, vertex_radii, positions, plot_vertices=True, ax=None
-):
-    # adapted from: https://github.com/iaciac/py-draw-simplicial-complex/blob/970953b661e1da5fe3edcb3cdfa52ce805f6fa3d/Draw%202d%20simplicial%20complex.ipynb
+def plot_2d_simplicial_complex(simplices, vertex_radii, positions, plot_vertices=True, ax=None):
     if not ax:
         ax = plt.gca()
-
-    # 1-simplices
     if len(simplices) >= 2:
-        edges = list(
-            set(
-                itertools.chain(
-                    *[
-                        [
-                            tuple(sorted((i, j)))
-                            for i, j in itertools.combinations(simplex, 2)
-                        ]
-                        for simplex in simplices[1]
-                    ]
-                )
-            )
-        )
-
+        edges = {tuple(sorted(edge)) for simplex in simplices[1] for edge in combinations(simplex, 2)}
         for i, j in edges:
-            (x0, y0) = positions[i]
-            (x1, y1) = positions[j]
-            line = plt.Line2D([x0, x1], [y0, y1], color="black", zorder=1, lw=0.7)
-            ax.add_line(line)
-
-    # 2-simplices
+            (x0, y0), (x1, y1) = positions[i], positions[j]
+            ax.add_line(plt.Line2D([x0, x1], [y0, y1], color="black", zorder=1, lw=0.7))
     if len(simplices) >= 3:
-        triangles = list(
-            set(
-                itertools.chain(
-                    *[
-                        [
-                            tuple(sorted((i, j, k)))
-                            for i, j, k in itertools.combinations(simplex, 3)
-                        ]
-                        for simplex in simplices[2]
-                    ]
-                )
-            )
-        )
-
+        triangles = {
+            tuple(sorted(triangle)) for simplex in simplices[2] for triangle in combinations(simplex, 3)
+        }
         for i, j, k in triangles:
-            (x0, y0) = positions[i]
-            (x1, y1) = positions[j]
-            (x2, y2) = positions[k]
-            tri = plt.Polygon(
-                [[x0, y0], [x1, y1], [x2, y2]],
-                edgecolor="black",
-                facecolor=plt.cm.Blues(0.6),
-                zorder=2,
-                alpha=0.4,
-                lw=0.5,
-            )
-            ax.add_patch(tri)
-
-    # draw 0-simplices
+            (x0, y0), (x1, y1), (x2, y2) = positions[i], positions[j], positions[k]
+            ax.add_patch(plt.Polygon(
+                [[x0, y0], [x1, y1], [x2, y2]], edgecolor="black", facecolor=plt.cm.Blues(0.6),
+                zorder=2, alpha=0.4, lw=0.5,
+            ))
     if plot_vertices:
         for pos, radius in zip(positions, vertex_radii):
-            circ = plt.Circle(
-                pos,
-                radius=radius,
-                zorder=3,
-                lw=1,
-                edgecolor="Black",
-                facecolor="blue",
-            )
-            ax.add_patch(circ)
+            ax.add_patch(plt.Circle(
+                pos, radius=radius, zorder=3, lw=1, edgecolor="Black", facecolor="blue"
+            ))
 
 
 def plot_nerve(
@@ -319,148 +123,119 @@ def plot_nerve(
     interactive=False,
     plot_name=None,
 ):
-
+    binary_cover, active = threshold_fuzzy_cover(cover, threshold, sample_major=True)
+    vertex_ids = np.flatnonzero(active)
     if interactive:
-        thresholded_fuzzy_cover, _ = threshold_fuzzy_cover(cover, threshold)
-    else:
-        positions, thresholded_fuzzy_cover = nerve_layout(cover, threshold, seed=seed)
+        return _plot_interactive_nerve(binary_cover, vertex_ids, labels, max_dimension, dummy_legend, plot_name)
+    positions = nerve_layout(binary_cover, seed=seed)
+    return _plot_static_nerve(
+        binary_cover, vertex_ids, positions, max_dimension, max_vertex_size, plot_letters, plot_name
+    )
 
-    n_vertices = len(thresholded_fuzzy_cover)
-    radii = np.log1p(thresholded_fuzzy_cover.sum(axis=1))
-    largest_radius = radii.max() if n_vertices else 1
-    normalized_radii = radii / largest_radius
 
-    if interactive:
-        try:
-            import glasbey
-            from pyvis.network import Network
-        except ImportError as exc:
-            raise ImportError(
-                "Interactive nerve plots require pyvis and glasbey. Install shapediscover[viz]."
-            ) from exc
+def _plot_static_nerve(cover, vertex_ids, positions, max_dimension, max_vertex_size, plot_letters, plot_name):
+    simplices = fuzzy_cover_to_filtered_complex(cover, max_dimension=max_dimension).cut(0.5)
+    radii = np.log1p(cover.sum(axis=1))
+    if len(radii):
+        radii *= max_vertex_size / radii.max()
+    fig, ax = plt.subplots()
+    plot_2d_simplicial_complex(simplices, radii, positions, ax=ax)
+    if plot_letters:
+        for vertex, position in zip(vertex_ids, positions):
+            ax.annotate(ith_letter(vertex), position + [0.05, 0])
+    if len(vertex_ids):
+        xmin, ymin = positions.min(axis=0) - 0.5
+        xmax, ymax = positions.max(axis=0) + 0.5
+        ax.set_xlim(xmin, xmax)
+        ax.set_ylim(ymin, ymax)
+    ax.axis("equal")
+    ax.set_xticks([])
+    ax.set_yticks([])
+    ax.axis("off")
+    if plot_name:
+        fig.savefig(f"{plot_name}.png", bbox_inches="tight", dpi=150)
+    return fig
 
-        fractions = None
-        if labels is not None and n_vertices:
-            fractions = fuzzy_cover_with_labels_to_fractions(thresholded_fuzzy_cover, labels)
-            classes = LabelEncoder().fit(labels).classes_
-            n_colors = np.count_nonzero(classes != -1)
-            palette = iter(glasbey.create_palette(palette_size=n_colors) if n_colors else [])
-            colors = ["grey" if label == -1 else next(palette) for label in classes]
-            if dummy_legend:
-                classes = range(len(classes))
 
-        def _save_piechart(frac):
-            _, ax = plt.subplots()
-            ax.pie(frac, colors=colors)
-            circ = plt.Circle(
-                [0, 0],
-                radius=1,
-                zorder=3,
-                lw=5,
-                edgecolor="Black",
-                fill=False,
-            )
-            ax.add_patch(circ)
-            ax.axis("equal")
+def _plot_interactive_nerve(cover, vertex_ids, labels, max_dimension, dummy_legend, plot_name):
+    try:
+        import glasbey
+        from pyvis.network import Network
+    except ImportError as exc:
+        raise ImportError(
+            "Interactive nerve plots require pyvis and glasbey. Install shapediscover[viz]."
+        ) from exc
 
-            with tempfile.NamedTemporaryFile(suffix=".svg", delete=False) as temp_file:
-                plt.savefig(
-                    temp_file, format="svg", transparent=True, bbox_inches="tight"
-                )
-                temp_file_path = temp_file.name
-            plt.close()
-            return temp_file_path
+    fractions = None
+    if labels is not None and len(vertex_ids):
+        fractions = fuzzy_cover_with_labels_to_fractions(cover, labels)
+        classes = LabelEncoder().fit(labels).classes_
+        n_colors = sum(label != -1 for label in classes)
+        palette = iter(glasbey.create_palette(palette_size=n_colors) if n_colors else [])
+        colors = ["grey" if label == -1 else next(palette) for label in classes]
+        if dummy_legend:
+            classes = range(len(classes))
 
-        def _save_plot_legend(classes, colors):
-            _, ax = plt.subplots(figsize=(1, 1))
-            for color, label in zip(colors, classes):
-                ax.scatter([], [], color=color, label=label)
-            ax.legend(loc="center")
-            ax.axis("equal")
-            ax.get_xaxis().set_ticks([])
-            ax.get_yaxis().set_ticks([])
-            ax.axis("off")
+    network = Network(height="1200px", width="100%", cdn_resources="in_line")
+    network.force_atlas_2based()
+    network.show_buttons(filter_=["physics"])
+    radii = np.log1p(cover.sum(axis=1))
+    largest_radius = radii.max() if len(radii) else 1
+    for i, vertex in enumerate(vertex_ids):
+        style = {"shape": "dot"} if fractions is None else {
+            "shape": "image", "image": _pie_chart(fractions[i], colors)
+        }
+        network.add_node(int(vertex), label=ith_letter(vertex), size=60 * radii[i] / largest_radius,
+                         labelHighlightBold=False, **style)
 
-            with tempfile.NamedTemporaryFile(suffix=".svg", delete=False) as temp_file:
-                plt.savefig(
-                    temp_file, format="svg", transparent=True, bbox_inches="tight"
-                )
-                temp_file_path = temp_file.name
-            plt.close()
-            return temp_file_path
+    if max_dimension >= 1:
+        edges, weights = fuzzy_cover_to_weighted_edges(cover)
+        if len(weights):
+            lengths = 0.1 * weights.min() / weights
+            widths = 10 * np.log1p(weights) / largest_radius
+            for (i, j), length, width in zip(edges, lengths, widths):
+                network.add_edge(int(vertex_ids[i]), int(vertex_ids[j]), length=length, width=width,
+                                 color="black", smooth=True)
 
-        pyvis_network = Network(height="1200px", width="100%", cdn_resources="in_line")
-        pyvis_network.force_atlas_2based()
-        pyvis_network.show_buttons(filter_=["physics"])
+    if fractions is not None:
+        network.add_node(-1, x=0, y=0, shape="image", image=_legend(classes, colors), size=60, physics=False)
 
-        for i, radius in enumerate(normalized_radii):
-            style = {"shape": "dot"} if fractions is None else {
-                "shape": "image", "image": _save_piechart(fractions[i])
-            }
-            pyvis_network.add_node(i, label=ith_letter(i), size=60 * radius, labelHighlightBold=False, **style)
+    path = Path(f"{plot_name}.html" if plot_name else "visualizations/pyvis_test.html")
+    path.parent.mkdir(parents=True, exist_ok=True)
+    network.show(str(path), notebook=False)
 
-        if max_dimension >= 1:
-            edges, weights = fuzzy_cover_to_weighted_edges(thresholded_fuzzy_cover)
-            if len(weights):
-                lengths = 0.1 * weights.min() / weights
-                widths = 10 * np.log1p(weights) / largest_radius
-                for (i, j), length, width in zip(edges, lengths, widths):
-                    pyvis_network.add_edge(int(i), int(j), length=length, width=width, color="black", smooth=True)
 
-        if fractions is not None:
-            pyvis_network.add_node(
-                -1, x=0, y=0, shape="image", image=_save_plot_legend(classes, colors),
-                size=60, physics=False,
-            )
+def _pie_chart(fractions, colors):
+    fig, ax = plt.subplots()
+    ax.pie(fractions, colors=colors)
+    ax.add_patch(plt.Circle((0, 0), radius=1, zorder=3, lw=5, edgecolor="Black", fill=False))
+    ax.axis("equal")
+    return _svg_data_url(fig)
 
-        path = Path(f"{plot_name}.html" if plot_name else "visualizations/pyvis_test.html")
-        path.parent.mkdir(parents=True, exist_ok=True)
-        pyvis_network.show(str(path), notebook=False)
-    else:
-        simplicial_complex = fuzzy_cover_to_filtered_complex(
-            thresholded_fuzzy_cover, max_dimension=max_dimension
-        ).cut(0.5)
-        fig = plt.figure()
-        ax = fig.gca()
 
-        plot_2d_simplicial_complex(
-            simplicial_complex, normalized_radii * max_vertex_size, positions, ax=ax
-        )
+def _legend(classes, colors):
+    fig, ax = plt.subplots(figsize=(1, 1))
+    for color, label in zip(colors, classes):
+        ax.scatter([], [], color=color, label=label)
+    ax.legend(loc="center")
+    ax.axis("equal")
+    ax.set_xticks([])
+    ax.set_yticks([])
+    ax.axis("off")
+    return _svg_data_url(fig)
 
-        if plot_letters:
-            scatter_letters(positions + [0.05, 0], [ith_letter(i) for i in range(n_vertices)], ax)
 
-        if n_vertices:
-            xmin, ymin = positions.min(axis=0) - 0.5
-            xmax, ymax = positions.max(axis=0) + 0.5
-            ax.set_xlim(xmin, xmax)
-            ax.set_ylim(ymin, ymax)
-
-        ax.axis("equal")
-        ax.get_xaxis().set_ticks([])
-        ax.get_yaxis().set_ticks([])
-        ax.axis("off")
-
-        if plot_name:
-            plt.savefig(
-                plot_name + ".png",
-                format="png",
-                bbox_inches="tight",
-                dpi=150,
-            )
-
-        return fig
+def _svg_data_url(fig):
+    with BytesIO() as buffer:
+        fig.savefig(buffer, format="svg", transparent=True, bbox_inches="tight")
+        plt.close(fig)
+        return "data:image/svg+xml;base64," + b64encode(buffer.getvalue()).decode("ascii")
 
 
 def plot_persistence_barcode(persistence_diagram, plot_name=None):
-    fig = plt.figure(figsize=(8, 2))
-    ax = fig.gca()
+    fig, ax = plt.subplots(figsize=(8, 2))
     gudhi.plot_persistence_barcode(persistence_diagram, axes=ax)
     ax.set_title("")
     if plot_name:
-        plt.savefig(
-            plot_name + ".eps",
-            format="eps",
-            bbox_inches="tight",
-        )
+        fig.savefig(f"{plot_name}.eps", bbox_inches="tight")
     return fig

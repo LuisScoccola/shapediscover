@@ -8,11 +8,13 @@ import shapediscover
 
 def test_public_api_is_importable():
     assert isinstance(shapediscover.ShapeDiscover, type)
-    assert isinstance(shapediscover.ShapeDiscoverLite, type)
-    assert isinstance(shapediscover.FuzzyCoverPersistence, type)
+    assert callable(shapediscover.fuzzy_cover_persistence)
+    assert not hasattr(shapediscover, "ShapeDiscoverLite")
+    assert not hasattr(shapediscover, "FuzzyCoverPersistence")
     assert callable(shapediscover.plot_nerve)
     assert callable(shapediscover.plot_pointcloud_with_function)
-    assert callable(shapediscover.shapediscover_plot)
+    assert not hasattr(shapediscover.shapediscover_plot, "shapediscover_plot")
+    assert callable(shapediscover.shapediscover_plot.plot_persistence_barcode)
     assert shapediscover.__version__ == version("shapediscover")
 
 

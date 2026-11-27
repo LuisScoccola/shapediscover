@@ -38,7 +38,7 @@ def test_coboundary_keeps_isolated_vertex_columns(has_edge):
 
 def test_edgeless_graph_fit_is_finite():
     estimator = ShapeDiscover(n_cover=2, knn=1, graph_algorithm="knn", initialization_algorithm="kmeans", n_max_iter=1)
-    estimator.fit(np.arange(5.0)[:, None], verbose=False, plot_loss_curve=False)
+    estimator.fit(np.arange(5.0)[:, None])
     assert np.isfinite(estimator.cover_).all()
     assert np.isfinite(np.asarray(estimator.main_optimization_losses_[-1])).all()
 
@@ -72,7 +72,7 @@ def test_umap_one_neighbor_excludes_self():
 def test_default_neighbor_count_accepts_eight_samples(algorithm):
     points = np.random.default_rng(17).normal(size=(8, 2))
     estimator = ShapeDiscover(n_cover=3, graph_algorithm=algorithm, initialization_algorithm="kmeans", n_max_iter=0)
-    estimator.fit(points, verbose=False, plot_loss_curve=False)
+    estimator.fit(points)
     assert estimator.graph_.n_vertices() == len(points)
     assert np.isfinite(estimator.cover_).all()
 
@@ -81,12 +81,12 @@ def test_neighbor_count_rejects_oversized_fractions():
     points = np.random.default_rng(17).normal(size=(8, 2))
     estimator = ShapeDiscover(n_cover=3, knn=15.5, initialization_algorithm="kmeans", n_max_iter=0)
     with pytest.raises(ValueError, match="knn must be an integer"):
-        estimator.fit(points, verbose=False, plot_loss_curve=False)
+        estimator.fit(points)
 
 
 @pytest.mark.parametrize("initialization", ("random", "kmeans"))
 @pytest.mark.parametrize("graph", ("umap", "knn"))
 def test_single_sample_fit(initialization, graph):
     estimator = ShapeDiscover(n_cover=1, initialization_algorithm=initialization, graph_algorithm=graph)
-    estimator.fit(np.array([[1.0, 2.0]]), verbose=False, plot_loss_curve=False)
+    estimator.fit(np.array([[1.0, 2.0]]))
     np.testing.assert_array_equal(estimator.cover_, [[1.0]])

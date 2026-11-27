@@ -1,7 +1,7 @@
 import numpy as np
 import pytest
 
-from shapediscover import FuzzyCoverPersistence, ShapeDiscoverLite
+from shapediscover import ShapeDiscover, fuzzy_cover_persistence
 from synthetic_data import sphere
 
 
@@ -11,10 +11,9 @@ from synthetic_data import sphere
     ids=["circle", "sphere"],
 )
 def test_recovers_homology(dimension, n_points, target_betti, min_quotient):
-    cover = ShapeDiscoverLite(n_cover=12).fit_transform(sphere(n_points, dimension))
-    diagram = FuzzyCoverPersistence(
-        max_dimension=dimension, log_rescaling=True
-    ).fit_transform(cover)
+    model = ShapeDiscover(n_cover=12, loss_weights=(1, 0, 0, 10), n_max_iter=500)
+    cover = model.fit(sphere(n_points, dimension)).cover_
+    diagram = fuzzy_cover_persistence(cover, max_dimension=dimension, log_rescaling=True)
 
     dimensions, intervals = zip(*diagram)
     births, deaths = np.asarray(intervals).T

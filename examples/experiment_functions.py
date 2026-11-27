@@ -108,7 +108,6 @@ def test_correct_homology_quotient_discover(
     max_iter=20,
     knn=15,
     loss_weights=[1, 0, 0, 10],
-    early_stop_tolerance=1e-4,
     verbose=True,
 ):
 
@@ -120,11 +119,10 @@ def test_correct_homology_quotient_discover(
             n_cover,
             knn=knn,
             loss_weights=loss_weights,
-            early_stop_tolerance=early_stop_tolerance,
             model=model,
         )
-        discover.fit(X, verbose=False, plot_loss_curve=False)
-        discover.fit_persistence(max_homological_dimension, verbose=False)
+        discover.fit(X)
+        discover.fit_persistence(max_homological_dimension)
         correct_quotient = correct_homology_quotient(
             discover.persistence_diagram_, target_betti_numbers
         )
@@ -524,9 +522,8 @@ def get_correct_homology_quotient_all(
             knn=knn,
             loss_weights=loss_weights,
         )
-        discover.fit(X, verbose=True, plot_loss_curve=False)
-
-        discover.fit_persistence(max_homological_dimension, verbose=False)
+        discover.fit(X)
+        discover.fit_persistence(max_homological_dimension)
         correct_quotient_shapediscover = correct_homology_quotient(
             discover.persistence_diagram_, target_betti_numbers
         )

@@ -13,8 +13,8 @@ POINTS = np.arange(8.0)[:, None]
 
 def fit_model(seed=0, **kwargs):
     options = dict(n_cover=2, knn=2, graph_algorithm="knn", initialization_algorithm="random", n_max_iter=1)
-    model = ShapeDiscover(**(options | kwargs))
-    model.fit(POINTS, verbose=False, plot_loss_curve=False, seed=seed)
+    model = ShapeDiscover(random_state=seed, **(options | kwargs))
+    model.fit(POINTS)
     return model
 
 
@@ -56,15 +56,16 @@ def test_fit_seed_controls_initialization(initialization, monkeypatch):
 
 @pytest.mark.parametrize("steps", [0, 1])
 @pytest.mark.parametrize("wrap", [np.array, torch.tensor])
-def test_fit_accepts_index_protocol_for_neighbors_and_seed(steps, wrap):
+def test_fit_accepts_index_protocol_for_neighbors_cover_size_and_seed(steps, wrap):
     expected = fit_model(seed=3, n_max_iter=steps)
-    actual = fit_model(seed=wrap(3), knn=wrap(2), n_max_iter=steps)
+    actual = fit_model(seed=wrap(3), knn=wrap(2), n_cover=wrap(2), n_max_iter=steps)
     np.testing.assert_array_equal(actual.cover_, expected.cover_)
 
 
 @pytest.mark.parametrize("initializer", [np.array("random"), np.array(["random"])])
-def test_fit_accepts_singleton_array_initializers(initializer):
-    actual = fit_model(initialization_algorithm=initializer)
+def test_fit_accepts_singleton_array_options(initializer):
+    actual = fit_model(initialization_algorithm=initializer, graph_algorithm=np.array(["knn"]),
+                       model=np.array([["set_function"]]))
     np.testing.assert_array_equal(actual.cover_, fit_model().cover_)
 
 
@@ -86,6 +87,6 @@ def test_spectral_graph_neural_network_fits():
     pytest.importorskip("torch_geometric")
     first = fit_model(seed=4, model="graph_nn", initialization_algorithm="spectral_clustering")
     second = fit_model(seed=4, model="graph_nn", initialization_algorithm="spectral_clustering")
-    assert first.cover_.shape == (2, len(POINTS))
+    assert first.cover_.shape == (len(POINTS), 2)
     assert np.isfinite(first.cover_).all()
     np.testing.assert_array_equal(first.cover_, second.cover_)

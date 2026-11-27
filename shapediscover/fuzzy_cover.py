@@ -272,8 +272,27 @@ def fuzzy_cover_to_weighted_edges(
     return edges, weights
 
 
-def threshold_fuzzy_cover(functions, threshold):
-    thresholded = np.where(functions < threshold, 0, 1)
+def threshold_fuzzy_cover(functions, threshold, *, sample_major=False):
+    transpose_result = sample_major
+    if sample_major and np.ndim(threshold):
+        transposed = getattr(functions, "T", None)
+        if transposed is None:
+            threshold = np.atleast_2d(threshold).T
+        else:
+            functions = transposed
+            transpose_result = False
+    comparison = type(functions).__lt__
+    if comparison in (list.__lt__, tuple.__lt__):
+        functions = np.asarray(functions)
+    try:
+        below_threshold = functions < threshold
+    except TypeError:
+        if comparison is not object.__lt__:
+            raise
+        below_threshold = np.asarray(functions) < threshold
+    thresholded = np.where(below_threshold, 0, 1)
+    if transpose_result:
+        thresholded = thresholded.T
     non_zero_indices = np.any(thresholded, axis=1)
     return thresholded[non_zero_indices], non_zero_indices
 
