@@ -1,7 +1,6 @@
 from sklearn.neighbors import BallTree
 import scipy as sp
 import numpy as np
-import numba as nb
 import warnings
 from warnings import warn
 from sklearn.decomposition import TruncatedSVD
@@ -27,54 +26,17 @@ class WeightedGraph:
     #    return self.adjacency_matrix().sum() / 2
 
     def coboundary_matrix_and_edge_weights(self):
-
-        @nb.jit(nopython=True)
-        def _weighted_coboundary_matrix_main_loop(
-            entries,
-            rows,
-            columns,
-            coboundary_matrix_row,
-            coboundary_matrix_col,
-            coboundary_matrix_data,
-            edge_weights,
-        ):
-            i = 0
-            for entry, row, column in zip(entries, rows, columns):
-                if row < column:
-                    coboundary_matrix_row[2 * i] = i
-                    coboundary_matrix_col[2 * i] = row
-                    coboundary_matrix_data[2 * i] = 1
-                    coboundary_matrix_row[2 * i + 1] = i
-                    coboundary_matrix_col[2 * i + 1] = column
-                    coboundary_matrix_data[2 * i + 1] = -1
-                    edge_weights[i] = entry
-                    i += 1
-
-        adjacency_matrix = sp.sparse.coo_array(self.adjacency_matrix())
-        entries = adjacency_matrix.data
-
-        # entries = np.sqrt(entries)
-
-        rows = adjacency_matrix.row
-        columns = adjacency_matrix.col
-
-        n_edges = entries.shape[0] // 2
-
-        # coboundary_matrix = sp.sparse.lil_array((n_edges, n_points))
-        coboundary_matrix_row = np.zeros(2 * n_edges, dtype=int)
-        coboundary_matrix_col = np.zeros(2 * n_edges, dtype=int)
-        coboundary_matrix_data = np.zeros(2 * n_edges)
-        edge_weights = np.zeros(n_edges)
-
-        _weighted_coboundary_matrix_main_loop(
-            entries,
-            rows,
-            columns,
-            coboundary_matrix_row,
-            coboundary_matrix_col,
-            coboundary_matrix_data,
-            edge_weights,
-        )
+        adjacency = sp.sparse.coo_array(self.adjacency_matrix())
+        upper = adjacency.row < adjacency.col
+        edge_weights = adjacency.data[upper].astype(np.float64, copy=False)
+        n_edges = len(edge_weights)
+        coboundary_matrix_row = np.repeat(np.arange(n_edges), 2)
+        coboundary_matrix_col = np.empty(2 * n_edges, dtype=int)
+        coboundary_matrix_col[::2] = adjacency.row[upper]
+        coboundary_matrix_col[1::2] = adjacency.col[upper]
+        coboundary_matrix_data = np.empty(2 * n_edges)
+        coboundary_matrix_data[::2] = 1
+        coboundary_matrix_data[1::2] = -1
 
         return (
             sp.sparse.coo_matrix(
