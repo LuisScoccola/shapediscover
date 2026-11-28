@@ -10,13 +10,13 @@ from shapediscover.fuzzy_cover import fuzzy_cover_to_filtered_complex
 @pytest.mark.parametrize("density", [0.2, 1.0])
 def test_nerve_matches_common_membership(density):
     rng = np.random.default_rng(23)
-    cover = rng.random((12, 20)) * (rng.random((12, 20)) < density)
-    cover[[1, 8]] = 0
+    cover = rng.random((20, 12)) * (rng.random((20, 12)) < density)
+    cover[:, [1, 8]] = 0
     tree = fuzzy_cover_to_filtered_complex(cover, max_dimension=3).to_simplex_tree(log_normalization=False)
     expected = {}
     for size in range(1, 5):
-        for vertices in itertools.combinations(range(len(cover)), size):
-            membership = cover[list(vertices)].min(axis=0).max()
+        for vertices in itertools.combinations(range(cover.shape[1]), size):
+            membership = cover[:, list(vertices)].min(axis=1).max()
             if membership:
                 expected[vertices] = -membership
     assert {tuple(simplex): birth for simplex, birth in tree.get_filtration()} == expected

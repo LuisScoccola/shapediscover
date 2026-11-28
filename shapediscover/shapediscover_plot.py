@@ -123,7 +123,12 @@ def plot_nerve(
     interactive=False,
     plot_name=None,
 ):
-    binary_cover, active = threshold_fuzzy_cover(cover, threshold, sample_major=True)
+    """Plot the nerve of a cover of shape ``(n_samples, n_cover)``.
+
+    Return a Matplotlib figure by default. With ``interactive=True``, write
+    and open an HTML plot. Optional ``labels`` follow the cover's row order.
+    """
+    binary_cover, active = threshold_fuzzy_cover(cover, threshold)
     vertex_ids = np.flatnonzero(active)
     if interactive:
         return _plot_interactive_nerve(binary_cover, vertex_ids, labels, max_dimension, dummy_legend, plot_name)
@@ -135,7 +140,7 @@ def plot_nerve(
 
 def _plot_static_nerve(cover, vertex_ids, positions, max_dimension, max_vertex_size, plot_letters, plot_name):
     simplices = fuzzy_cover_to_filtered_complex(cover, max_dimension=max_dimension).cut(0.5)
-    radii = np.log1p(cover.sum(axis=1))
+    radii = np.log1p(cover.sum(axis=0))
     if len(radii):
         radii *= max_vertex_size / radii.max()
     fig, ax = plt.subplots()
@@ -179,11 +184,11 @@ def _plot_interactive_nerve(cover, vertex_ids, labels, max_dimension, dummy_lege
     network = Network(height="1200px", width="100%", cdn_resources="in_line")
     network.force_atlas_2based()
     network.show_buttons(filter_=["physics"])
-    radii = np.log1p(cover.sum(axis=1))
+    radii = np.log1p(cover.sum(axis=0))
     largest_radius = radii.max() if len(radii) else 1
     for i, vertex in enumerate(vertex_ids):
         style = {"shape": "dot"} if fractions is None else {
-            "shape": "image", "image": _pie_chart(fractions[i], colors)
+            "shape": "image", "image": _pie_chart(fractions[:, i], colors)
         }
         network.add_node(int(vertex), label=ith_letter(vertex), size=60 * radii[i] / largest_radius,
                          labelHighlightBold=False, **style)
@@ -233,6 +238,7 @@ def _svg_data_url(fig):
 
 
 def plot_persistence_barcode(persistence_diagram, plot_name=None):
+    """Return a Matplotlib barcode figure for GUDHI persistence pairs."""
     fig, ax = plt.subplots(figsize=(8, 2))
     gudhi.plot_persistence_barcode(persistence_diagram, axes=ax)
     ax.set_title("")

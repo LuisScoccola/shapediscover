@@ -31,7 +31,12 @@ _GRADIENT_TOLERANCE = 1e-4
 
 
 class ShapeDiscover(BaseEstimator):
-    """Learn a fuzzy cover of the fitted samples."""
+    """Learn a fuzzy cover of the fitted samples.
+
+    Set ``n_cover`` to the number of cover elements and ``knn`` to the number
+    of neighbors used to build the graph. After ``fit``, ``cover_`` has shape
+    ``(n_samples, n_cover)``. Each row has maximum membership 1.
+    """
 
     def __init__(
         self,
@@ -122,7 +127,7 @@ class ShapeDiscover(BaseEstimator):
         elif self.initialization_algorithm == "spectral_fuzzy_clustering":
             clustering = fuzzy_cover_from_fuzzycmeans(laplacian_eigenmaps, n_clusters=n_cover, seed=seed)
         if clustering is not None:
-            self.initialization_precover_ = clustering.T
+            self.initialization_precover_ = clustering
 
         if self.model == "set_function":
             vector_valued_function = SetFunction(n_points, n_cover, initialization=clustering, seed=seed)
@@ -156,13 +161,19 @@ class ShapeDiscover(BaseEstimator):
 
         with torch.no_grad():
             precover = simplex_to_psimplex(partition_of_unity(), p=_SIMPLEX_P)
-            self.precover_ = precover.numpy().T
-            self.cover_ = simplex_to_psimplex(precover, p=float("inf")).numpy().T
+            self.precover_ = precover.numpy()
+            self.cover_ = simplex_to_psimplex(precover, p=float("inf")).numpy()
         for attribute in ("nerve_", "simplex_tree_", "persistence_diagram_", "gudhi_persistence_diagram_"):
             self.__dict__.pop(attribute, None)
         return self
 
     def fit_persistence(self, max_dimension=1, clique_complex=False):
+        """Compute and store persistence through ``max_dimension``. Return self.
+
+        Use the nerve by default, or set ``clique_complex=True`` to expand its
+        weighted graph. Store the GUDHI pairs in ``gudhi_persistence_diagram_``
+        with filtration values ``-log(birth)``.
+        """
         check_is_fitted(self, "cover_")
         dimensions = range(max_dimension + 1)
         self.nerve_, self.simplex_tree_, self.gudhi_persistence_diagram_ = _cover_topology(
@@ -240,11 +251,16 @@ def _gradient_norm(model):
 
 
 def simplex_to_psimplex(functions, p=2):
-    return functions / torch.norm(functions, p=p, dim=0)
+    return functions / torch.norm(functions, p=p, dim=1, keepdim=True)
 
 
 def fuzzy_cover_persistence(cover, *, max_dimension=1, log_rescaling=False, clique_complex=False):
-    """Return GUDHI persistence pairs for a sample-major fuzzy cover."""
+    """Return GUDHI persistence pairs for a cover of shape ``(n_samples, n_cover)``.
+
+    Use the nerve by default and compute persistence through ``max_dimension``.
+    Set ``clique_complex=True`` to expand the weighted graph. Filtration values
+    are ``-birth`` by default and ``-log(birth)`` with ``log_rescaling=True``.
+    """
     return _cover_topology(cover, max_dimension, log_rescaling, clique_complex)[2]
 
 
@@ -253,7 +269,7 @@ def _cover_topology(cover, max_dimension, log_rescaling, clique_complex):
     if cover.ndim != 2:
         raise ValueError("cover must have shape (n_samples, n_cover).")
     nerve = fuzzy_cover_to_filtered_complex(
-        cover.T, max_dimension=1 if clique_complex else max_dimension + 1
+        cover, max_dimension=1 if clique_complex else max_dimension + 1
     )
     if clique_complex:
         tree = nerve.to_simplex_tree(log_normalization=False)

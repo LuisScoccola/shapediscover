@@ -54,40 +54,40 @@ class FuzzyCoverLossFunction:
         adjacency_list = graph.efficient_adjacency_list()
 
         def measure_loss(pou):
-            n_pou_functions = pou.shape[0]
-            n_points = pou.shape[1]
-            return torch.sum(torch.pow(torch.sum(pou, axis=1), 2)) / (
+            n_pou_functions = pou.shape[1]
+            n_points = pou.shape[0]
+            return torch.sum(torch.pow(torch.sum(pou, axis=0), 2)) / (
                 n_pou_functions * n_points**2
             )
 
         def geometry_loss_function(pou):
             if not total_edge_weight:
                 return pou.sum() * 0
-            n_pou_functions = pou.shape[0]
+            n_pou_functions = pou.shape[1]
             loss = torch.sum(
                 torch.pow(
-                    torch.norm((pou @ coboundary_matrix.T) * edge_weights, p=1, dim=1),
+                    torch.norm((coboundary_matrix @ pou) * edge_weights[:, None], p=1, dim=0),
                     2,
                 )
             ) / (total_edge_weight**2 * n_pou_functions)
             return loss
 
         def topology_loss_function(pou, persistence_threshold=0.1):
-            n_pou_functions = pou.shape[0]
-            n_points = pou.shape[1]
+            n_pou_functions = pou.shape[1]
+            n_points = pou.shape[0]
             loss_conn = torch.tensor(0.0)
 
             for j in range(n_pou_functions):
 
                 clusters_to_shrink, cluster_deaths = persistence_based_flattening(
                     adjacency_list,
-                    pou[j].detach().numpy(),
+                    pou[:, j].detach().numpy(),
                     threshold=persistence_threshold,
                 )
 
                 this_loss = torch.tensor(0.0)
                 for cluster, death in zip(clusters_to_shrink, cluster_deaths):
-                    this_loss += torch.sum(torch.pow(pou[j][cluster] - death, 2))
+                    this_loss += torch.sum(torch.pow(pou[cluster, j] - death, 2))
 
                 loss_conn += this_loss / n_points
 
@@ -96,8 +96,8 @@ class FuzzyCoverLossFunction:
         def regularization_loss_function(pou):
             if not total_edge_weight:
                 return pou.sum() * 0
-            n_pou_functions = pou.shape[0]
-            loss = torch.sum(torch.pow(pou @ coboundary_matrix.T, 2) * edge_weights) / (
+            n_pou_functions = pou.shape[1]
+            loss = torch.sum(torch.pow(coboundary_matrix @ pou, 2) * edge_weights[:, None]) / (
                 total_edge_weight * n_pou_functions
             )
             return loss
@@ -145,7 +145,7 @@ class FuzzyCoverLossFunction:
 
 
 def simplex_to_psimplex_numpy(functions, p=2):
-    return functions / np.linalg.norm(functions, ord=p, axis=0)
+    return functions / np.linalg.norm(functions, ord=p, axis=1, keepdims=True)
 
 
 @nb.njit(cache=True)
@@ -153,7 +153,7 @@ def _nerve_dimension(functions, active, size):
     if size > len(active):
         return np.empty((0, size), dtype=np.int64), np.empty(0)
 
-    n_points = functions.shape[1]
+    n_points = functions.shape[0]
     points = np.empty((size + 1, n_points), dtype=np.int64)
     memberships = np.empty((size + 1, n_points))
     counts = np.empty(size + 1, dtype=np.int64)
@@ -174,7 +174,7 @@ def _nerve_dimension(functions, active, size):
         birth = 0.0
         for i in range(counts[depth]):
             point = points[depth, i]
-            value = functions[active[vertex], point]
+            value = functions[point, active[vertex]]
             if value > 0:
                 membership = min(memberships[depth, i], value)
                 points[depth + 1, length] = point
@@ -199,7 +199,7 @@ def _nerve_dimension(functions, active, size):
 
 
 def fuzzy_cover_to_filtered_complex(functions, max_dimension=1):
-    active = np.flatnonzero((functions > 0).any(axis=1))
+    active = np.flatnonzero((functions > 0).any(axis=0))
     simplices = []
     births = []
     for size in range(1, max_dimension + 2):
@@ -212,8 +212,8 @@ def fuzzy_cover_to_filtered_complex(functions, max_dimension=1):
 def fuzzy_cover_from_kmeans(pointcloud, n_clusters, seed=None):
     clusterer = KMeans(n_clusters=n_clusters, n_init="auto", random_state=seed)
     labels = clusterer.fit_predict(pointcloud)
-    cover = np.zeros((n_clusters, len(labels)))
-    cover[labels, np.arange(len(labels))] = 1
+    cover = np.zeros((len(labels), n_clusters), order="F")
+    cover[np.arange(len(labels)), labels] = 1
     return cover
 
 
@@ -230,7 +230,7 @@ def fuzzy_cover_from_fuzzycmeans(pointcloud, n_clusters, seed=None):
     _, fuzzy_clustering, _, _, _, _, _ = skfuzzy.cluster.cmeans(
         pointcloud.T, n_clusters, 2, error=0.005, maxiter=1000, init=init
     )
-    return simplex_to_psimplex_numpy(fuzzy_clustering,p=float("inf"))
+    return simplex_to_psimplex_numpy(fuzzy_clustering.T, p=float("inf"))
 
 
 def standard_intersection(phi1, phi2):
@@ -246,7 +246,7 @@ def fuzzy_cover_to_weighted_edges(
     weighing_function=volume_intersection,
     min_weight=0,
 ):
-    n_cover_elements = functions.shape[0]
+    n_cover_elements = functions.shape[1]
 
     all_possible_edges = np.array(
         [
@@ -257,30 +257,15 @@ def fuzzy_cover_to_weighted_edges(
         dtype=int,
     )
     weights = np.array(
-        [weighing_function(functions[i], functions[j]) for i, j in all_possible_edges]
+        [weighing_function(functions[:, i], functions[:, j]) for i, j in all_possible_edges]
     )
-    # weighted_edges = [
-    #    (i, j, weighing_function(functions[i], functions[j]))
-    #    for i in range(n_cover_elements)
-    #    for j in range(i + 1, n_cover_elements)
-    # ]
     edges = all_possible_edges[weights > min_weight]
     weights = weights[weights > min_weight]
-
-    # print("intersection sizes", weighted_edges)
 
     return edges, weights
 
 
-def threshold_fuzzy_cover(functions, threshold, *, sample_major=False):
-    transpose_result = sample_major
-    if sample_major and np.ndim(threshold):
-        transposed = getattr(functions, "T", None)
-        if transposed is None:
-            threshold = np.atleast_2d(threshold).T
-        else:
-            functions = transposed
-            transpose_result = False
+def threshold_fuzzy_cover(functions, threshold):
     comparison = type(functions).__lt__
     if comparison in (list.__lt__, tuple.__lt__):
         functions = np.asarray(functions)
@@ -291,13 +276,11 @@ def threshold_fuzzy_cover(functions, threshold, *, sample_major=False):
             raise
         below_threshold = np.asarray(functions) < threshold
     thresholded = np.where(below_threshold, 0, 1)
-    if transpose_result:
-        thresholded = thresholded.T
-    non_zero_indices = np.any(thresholded, axis=1)
-    return thresholded[non_zero_indices], non_zero_indices
+    non_zero_indices = np.any(thresholded, axis=0)
+    return thresholded[:, non_zero_indices], non_zero_indices
 
 
 def fuzzy_cover_with_labels_to_fractions(functions, labels):
     encoder = OneHotEncoder(sparse_output=False)
     encoded_labels = encoder.fit_transform(np.array(labels).reshape(-1, 1))
-    return functions @ encoded_labels / np.sum(functions, axis=1)[:, None]
+    return encoded_labels.T @ functions / functions.sum(axis=0)

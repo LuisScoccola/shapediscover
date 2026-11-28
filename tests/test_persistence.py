@@ -24,14 +24,14 @@ def test_single_cover_element_has_an_essential_component(clique_complex):
 @pytest.mark.parametrize("log_rescaling", [False, True])
 @pytest.mark.parametrize("cover", [np.eye(4) + np.roll(np.eye(4), 1, axis=0), 1 - np.eye(4)])
 def test_empty_common_intersection_does_not_kill_a_class(cover, log_rescaling):
-    dimension = int(cover.sum(axis=0)[0] - 1)
+    dimension = int(cover.sum(axis=1)[0] - 1)
     options = dict(max_dimension=dimension, log_rescaling=log_rescaling)
     birth = 0.0 if log_rescaling else -1.0
-    assert [bar for dim, bar in fuzzy_cover_persistence(cover.T, **options) if dim == dimension] == [(birth, np.inf)]
+    assert [bar for dim, bar in fuzzy_cover_persistence(cover, **options) if dim == dimension] == [(birth, np.inf)]
 
-    filled = np.column_stack((cover, np.full(4, 0.5)))
+    filled = np.vstack((cover, np.full(4, 0.5)))
     death = -np.log(0.5) if log_rescaling else -0.5
-    assert [bar for dim, bar in fuzzy_cover_persistence(filled.T, **options) if dim == dimension] == [(birth, death)]
+    assert [bar for dim, bar in fuzzy_cover_persistence(filled, **options) if dim == dimension] == [(birth, death)]
 
 
 @pytest.mark.parametrize("clique_complex", [False, True])
@@ -59,7 +59,7 @@ def test_clique_birth_uses_the_smallest_edge_birth():
 
 def test_networkx_export_preserves_edges_and_isolated_vertices():
     pytest.importorskip("networkx")
-    cover = np.array([[1, 0], [1, 0], [0, 1]])
+    cover = np.array([[1, 1, 0], [0, 0, 1]])
     graph = fuzzy_cover_to_filtered_complex(cover).to_networkx_graph(0.5)
     assert set(graph.nodes) == {0, 1, 2}
     assert set(graph.edges) == {(0, 1)}
@@ -89,5 +89,5 @@ def test_standalone_clique_persistence_preserves_expansion_inputs(dimension):
 
 def test_requested_dimension_excludes_unrequested_top_dimensional_bars():
     cover = np.eye(4) + np.roll(np.eye(4), 1, axis=0)
-    bars = fuzzy_cover_persistence(cover.T, max_dimension=0)
+    bars = fuzzy_cover_persistence(cover, max_dimension=0)
     assert bars == [(0, (-1.0, np.inf))]

@@ -42,7 +42,7 @@ def test_graph_export_explains_missing_networkx(monkeypatch):
 def test_static_nerve_plot_returns_figure():
     pytest.importorskip("networkx")
     cover = np.array([[1., 1., 0.], [0., 1., 1.], [1., 0., 1.]])
-    figure = plot_nerve(cover.T, threshold=0.5)
+    figure = plot_nerve(cover, threshold=0.5)
     try:
         assert len(figure.axes) == 1
     finally:

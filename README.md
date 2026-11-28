@@ -74,7 +74,7 @@ from sklearn.preprocessing import StandardScaler
 from shapediscover import ShapeDiscover, plot_nerve
 
 X, y = load_digits(return_X_y=True)
-model = ShapeDiscover(n_cover=10, loss_weights=(1, 0, 0, 40), n_max_iter=500)
+model = ShapeDiscover(loss_weights=(1, 0, 0, 40), n_max_iter=500)
 pipeline = make_pipeline(StandardScaler(), model).fit(X)
 plot_nerve(pipeline[-1].cover_, threshold=0.8, labels=y, interactive=True, plot_name="digits")
 ```

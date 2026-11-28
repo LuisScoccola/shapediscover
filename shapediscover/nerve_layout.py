@@ -11,7 +11,7 @@ def nerve_layout(binary_cover, seed=0):
             "Nerve layout requires networkx. Install shapediscover[viz]."
         ) from exc
 
-    n_vertices = len(binary_cover)
+    n_vertices = binary_cover.shape[1]
     if n_vertices == 0:
         return np.empty((0, 2))
 

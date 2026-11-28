@@ -135,7 +135,7 @@ def test_pointcloud_uses_integer_lookup_for_one_sample_series():
         plt.close(figure)
 
 
-@pytest.mark.parametrize("threshold", [0.5, np.full(4, 0.5)])
+@pytest.mark.parametrize("threshold", [0.5, np.full((4, 1), 0.5)])
 @pytest.mark.parametrize("expose_shape", [False, True])
 def test_nerve_uses_native_comparison_without_transpose(expose_shape, threshold):
     pytest.importorskip("networkx")
@@ -161,11 +161,13 @@ def test_nerve_uses_native_comparison_without_transpose(expose_shape, threshold)
         plt.close(figure)
 
 
-@pytest.mark.parametrize("make_threshold", [np.array, tuple, lambda values: np.tile(values, (3, 1))])
+@pytest.mark.parametrize(
+    "make_threshold", [np.array, tuple, lambda values: np.tile(values, (1, 3))]
+)
 def test_nerve_threshold_broadcasts_over_samples(make_threshold):
     pytest.importorskip("networkx")
     cover = np.array([[0.9, 0.4, 0.2], [0.3, 0.2, 0.1], [0.1, 0.3, 0.2], [0.6, 0.3, 0.2]])
-    threshold = make_threshold([0.8, 0.4, 0.4, 0.5])
+    threshold = make_threshold([(0.8,), (0.4,), (0.4,), (0.5,)])
     figure = plot_nerve(cover, threshold)
     try:
         assert [text.get_text() for text in figure.axes[0].texts] == ["A"]
