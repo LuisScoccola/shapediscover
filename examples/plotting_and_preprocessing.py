@@ -116,10 +116,10 @@ def plot_mapper(
     )
     n_cover_elements = len(cover)
 
-    cover_as_function = np.zeros((n_cover_elements, n_points))
+    cover_as_function = np.zeros((n_points, n_cover_elements))
     for i, cover_element in enumerate(list(cover.values())):
         for j in cover_element:
-            cover_as_function[i, j] = 1
+            cover_as_function[j, i] = 1
 
     if "cover" in plot_subfunctions:
         if plot_name:
@@ -199,12 +199,12 @@ def plot_ball_mapper(
 
     idx_perm = idx_perm[:cover_size]
 
-    cover_as_function = np.zeros((cover_size, n_points))
+    cover_as_function = np.zeros((n_points, cover_size))
 
     for j in range(n_points):
         for k_idx, k in enumerate(idx_perm):
             if dist_mat[j, k] < eps:
-                cover_as_function[k_idx, j] = 1
+                cover_as_function[j, k_idx] = 1
 
     if "cover" in plot_subfunctions:
         if plot_name:

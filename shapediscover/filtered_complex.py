@@ -1,5 +1,4 @@
 import numpy as np
-import networkx as nx
 
 
 class FilteredComplex:
@@ -19,10 +18,17 @@ class FilteredComplex:
 
 
     def to_networkx_graph(self, threshold):
+        try:
+            import networkx as nx
+        except ImportError as exc:
+            raise ImportError(
+                "NetworkX graph export requires NetworkX. Install shapediscover[viz]."
+            ) from exc
+
         simplicial_complex = self.cut(threshold)
 
         if len(simplicial_complex) >= 1:
-            vertices = simplicial_complex[0]
+            vertices = simplicial_complex[0].ravel()
         else:
             vertices = []
         if len(simplicial_complex) >= 2:

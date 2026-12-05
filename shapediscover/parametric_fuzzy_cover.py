@@ -1,7 +1,5 @@
 import torch
 import torch.nn as nn
-import torch_geometric
-import torch_geometric.nn as gnn
 import numpy as np
 
 
@@ -23,7 +21,8 @@ class PartitionOfUnity(torch.nn.Module):
         self._model = model
 
     def forward(self):
-        return torch.softmax(self._model(), dim=0)
+        """Normalize across memberships with Torch's non-last-axis softmax kernel."""
+        return torch.softmax(self._model().mT, dim=0).mT
 
 
 class PointCloudFunction(torch.nn.Module):
@@ -53,12 +52,20 @@ class PointCloudFunction(torch.nn.Module):
         self._model = nn.Sequential(*layers)
 
     def forward(self):
-        return self._model(self._pointcloud).T
+        return self._model(self._pointcloud)
 
 
 class GraphFunction(nn.Module):
     def __init__(self, graph, node_attributes, n_dimensions, inner_layer_widths):
         super().__init__()
+
+        try:
+            import torch_geometric
+            import torch_geometric.nn as gnn
+        except ImportError as exc:
+            raise ImportError(
+                "The graph_nn model requires torch-geometric. Install shapediscover[nn]."
+            ) from exc
 
         edge_indices, edge_attributes = torch_geometric.utils.from_scipy_sparse_matrix(
             graph.adjacency_matrix()
@@ -107,11 +114,11 @@ class GraphFunction(nn.Module):
         self._model = gnn.Sequential("x, edge_index, edge_weight", layers)
 
     def forward(self):
-        return self._model(self._node_attributes, self._edge_index, self._edge_weight).T
+        return self._model(self._node_attributes, self._edge_index, self._edge_weight)
 
 
 class SetFunction(nn.Module):
-    def __init__(self, set_size, n_dimensions, initialization=None):
+    def __init__(self, set_size, n_dimensions, initialization=None, seed=None):
         """
             Implements an optimizable function defined on the set {1, ..., set_size} and taking values in R to the n_dimensions.
 
@@ -121,12 +128,14 @@ class SetFunction(nn.Module):
 
                 n_dimensions : int
 
-                initialization : None or numpy array of shape (n_dimensions, set_size)
+                initialization : None or numpy array of shape (set_size, n_dimensions)
         """
         super().__init__()
 
         if initialization is None:
-            initialization = np.random.random((n_dimensions, set_size))
+            initialization = np.random.default_rng(seed).random(set_size * n_dimensions).reshape(
+                (set_size, n_dimensions), order="F"
+            )
 
         self._param = nn.Parameter(
             torch.tensor(initialization, dtype=torch.float32, requires_grad=True)
