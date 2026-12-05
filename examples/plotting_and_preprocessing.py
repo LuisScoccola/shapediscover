@@ -128,7 +128,7 @@ def plot_mapper(
             plot_name_cover = None
         plot_pointcloud_with_function(
             X_proj,
-            cover_as_function,
+            cover_as_function.T,
             point_size=1,
             enumerate_plots=True,
             plot_name=plot_name_cover,
@@ -141,7 +141,7 @@ def plot_mapper(
         else:
             plot_name_nerve = None
         plot_nerve(
-            cover_as_function,
+            cover_as_function.T,
             0.5,
             labels=np.zeros(n_points),
             max_vertex_size=max_vertex_size,
@@ -213,7 +213,7 @@ def plot_ball_mapper(
             plot_name_cover = None
         plot_pointcloud_with_function(
             X_proj,
-            cover_as_function,
+            cover_as_function.T,
             point_size=1,
             enumerate_plots=True,
             plot_name=plot_name_cover,
@@ -227,7 +227,7 @@ def plot_ball_mapper(
         else:
             plot_name_nerve = None
         plot_nerve(
-            cover_as_function,
+            cover_as_function.T,
             0.5,
             labels=y,
             max_vertex_size=max_vertex_size,

@@ -1,0 +1,38 @@
+name: tests
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  tests:
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest]
+        python: ['3.10', '3.11', '3.12', '3.13']
+        extras: ['']
+        include:
+          - os: macos-latest
+            python: '3.13'
+            extras: ''
+          - os: ubuntu-latest
+            python: '3.13'
+            extras: ',extras,viz,nn'
+    env:
+      MPLBACKEND: Agg
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python }}
+      - run: python -m pip install ".[test${{ matrix.extras }}]"
+      - name: Run tests
+        shell: bash
+        run: |
+          if [[ "$RUNNER_OS" == macOS ]]; then
+            torch_lib=$(python -c 'from importlib.util import find_spec; from pathlib import Path; print(Path(find_spec("torch").origin).parent / "lib")')
+            export DYLD_LIBRARY_PATH="$torch_lib"
+          fi
+          python -m pytest -p no:cacheprovider

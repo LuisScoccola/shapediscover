@@ -14,7 +14,8 @@ class WeightedGraph:
             - Simple, undirected, weighted graph, without loops, encoded as weighted symmetric adjacency matrix.
             - Input is scipy sparse matrix.
         """
-        self._adjacency_matrix = adjacency_matrix
+        self._adjacency_matrix = sp.sparse.csr_matrix(adjacency_matrix, copy=True)
+        self._adjacency_matrix.eliminate_zeros()
 
     def adjacency_matrix(self):
         return self._adjacency_matrix
@@ -77,29 +78,15 @@ class WeightedGraph:
 
         return (
             sp.sparse.coo_matrix(
-                (coboundary_matrix_data, (coboundary_matrix_row, coboundary_matrix_col))
+                (coboundary_matrix_data, (coboundary_matrix_row, coboundary_matrix_col)),
+                shape=(n_edges, self.n_vertices()),
             ),
             edge_weights,
         )
 
     def efficient_adjacency_list(self):
-        if self.flat_neighbors_ is not None:
-            return self.flat_neighbors_, self.flat_neighbors_start_end_
-        else:
-            n_points = self.n_vertices()
-            adjacency_matrix = self.adjacency_matrix()
-            neighbors = [adjacency_matrix[:, [i]].nonzero()[0] for i in range(n_points)]
-            flat_neighbors = np.array([n for ns in neighbors for n in ns], dtype=int)
-            neighbors_lenghts = [len(ns) for ns in neighbors]
-            neighbors_start_end = []
-            current_start = 0
-            for i in range(n_points):
-                current_end = current_start + neighbors_lenghts[i]
-                neighbors_start_end.append([current_start, current_end])
-                current_start = current_end
-            self.flat_neighbors_ = flat_neighbors
-            self.flat_neighbors_start_end_ = np.array(neighbors_start_end, dtype=int)
-            return self.flat_neighbors_, self.flat_neighbors_start_end_
+        matrix = self.adjacency_matrix()
+        return matrix.indices.copy(), np.column_stack((matrix.indptr[:-1], matrix.indptr[1:]))
 
     # Function laplacian_eigenfunctions taken from UMAP's codebase: https://github.com/lmcinnes/umap
     # Authors: McInnes, Leland and Healy, John and Saul, Nathaniel and Grossberger, Lukas
@@ -179,7 +166,7 @@ class WeightedGraph:
 
             order = np.argsort(eigenvalues)[0:k]
             return eigenvectors[:, order]
-        except:
+        except Exception:
             warn(
                 "Spectral initialisation failed! The eigenvector solver\n"
                 "failed. This is likely due to too small an eigengap. Consider\n"
@@ -189,52 +176,29 @@ class WeightedGraph:
             return gen.uniform(low=-10.0, high=10.0, size=(graph.shape[0], dim))
 
 
-def graph_from_pointcloud(pointcloud, n_neighbors, algorithm="knn", metric="euclidean"):
-    # TODO: pass metric to knn
+def graph_from_pointcloud(pointcloud, n_neighbors, algorithm="knn", metric="euclidean", random_state=None):
     n_points = pointcloud.shape[0]
+    if not 1 <= n_neighbors <= n_points:
+        raise ValueError("n_neighbors must be between 1 and the number of samples.")
     if algorithm == "knn":
-        ball_tree = BallTree(pointcloud)
+        ball_tree = BallTree(pointcloud, metric=metric)
         _, neighbor_indices = ball_tree.query(pointcloud, n_neighbors)
         adjacency_matrix = sp.sparse.lil_array((n_points, n_points))
         for i in range(n_points):
             adjacency_matrix[i, neighbor_indices[i]] = 1
             adjacency_matrix[i, i] = 0
         adjacency_matrix = sp.sparse.coo_array(adjacency_matrix)
-        symmetric_adjacency_matrix = adjacency_matrix.maximum(adjacency_matrix.T)
-        out = WeightedGraph(symmetric_adjacency_matrix)
-
-        out.flat_neighbors_ = neighbor_indices.flatten()
+        adjacency_matrix = adjacency_matrix.maximum(adjacency_matrix.T)
 
     elif algorithm == "umap":
         import umap
 
         adjacency_matrix, _, _ = umap.umap_.fuzzy_simplicial_set(
-            pointcloud, n_neighbors, random_state=None, metric=metric
+            pointcloud, n_neighbors, random_state=np.random.RandomState(random_state), metric=metric
         )
-        out = WeightedGraph(adjacency_matrix)
-
-        out.flat_neighbors_ = np.array(umap.umap_.nearest_neighbors(
-            pointcloud,
-            n_neighbors,
-            metric=metric,
-            metric_kwds={},
-            angular=False,
-            random_state=None,
-        )[0], dtype=int).flatten()
 
     else:
         raise Exception("Algorithm not recognized", algorithm)
 
-    flat_neighbors_start_end_col0 = np.arange(
-        0, n_points * n_neighbors, n_neighbors, dtype=int
-    )
-    flat_neighbors_start_end_col1 = (
-        np.arange(0, n_points * n_neighbors, n_neighbors, dtype=int) + n_neighbors - 1
-    )
-    flat_neighbors_start_end = np.zeros((n_points, 2), dtype=int)
-    flat_neighbors_start_end[:, 0] = flat_neighbors_start_end_col0
-    flat_neighbors_start_end[:, 1] = flat_neighbors_start_end_col1
-    out.flat_neighbors_start_end_ = flat_neighbors_start_end
-
-    return out
+    return WeightedGraph(adjacency_matrix)
 
