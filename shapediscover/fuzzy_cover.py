@@ -1,15 +1,22 @@
+from operator import index
+
 import torch
 import numpy as np
 import numba as nb
-from scipy.special import comb
 from sklearn.preprocessing import OneHotEncoder, Normalizer
 from sklearn.cluster import KMeans
 from sklearn.decomposition import PCA
-import skfuzzy
 
 from .utils import scipy_sparse_matrix_to_torch_sparse
 from .persistence_based_clustering import persistence_based_flattening
 from .filtered_complex import FilteredComplex
+
+
+def _normalize_seed(seed):
+    try:
+        return index(seed)
+    except TypeError:
+        return seed
 
 
 class FuzzyCoverLossFunction:
@@ -21,7 +28,7 @@ class FuzzyCoverLossFunction:
         log=False,
         seed=None,
     ):
-        np.random.seed(seed)
+        self._rng = np.random.default_rng(_normalize_seed(seed))
 
         number_of_losses = 4
 
@@ -54,6 +61,8 @@ class FuzzyCoverLossFunction:
             )
 
         def geometry_loss_function(pou):
+            if not total_edge_weight:
+                return pou.sum() * 0
             n_pou_functions = pou.shape[0]
             loss = torch.sum(
                 torch.pow(
@@ -85,6 +94,8 @@ class FuzzyCoverLossFunction:
             return loss_conn / n_pou_functions
 
         def regularization_loss_function(pou):
+            if not total_edge_weight:
+                return pou.sum() * 0
             n_pou_functions = pou.shape[0]
             loss = torch.sum(torch.pow(pou @ coboundary_matrix.T, 2) * edge_weights) / (
                 total_edge_weight * n_pou_functions
@@ -108,14 +119,14 @@ class FuzzyCoverLossFunction:
 
     def __call__(self, pou, iteration_number=0):
 
-        total_loss = torch.tensor(0.0)
+        total_loss = pou.sum() * 0
         for i, (weight, loss_function) in enumerate(
             zip(self._loss_weights, self._initialized_losses)
         ):
             # stochastic part
             if self._loss_weights[i] == 0 or (
                 self._probabilities[i] != 1.0
-                and np.random.random_sample() > self._probabilities[i]
+                and self._rng.random() > self._probabilities[i]
             ):
                 continue
             weighted_numerical_loss = weight * loss_function(pou)
@@ -137,79 +148,87 @@ def simplex_to_psimplex_numpy(functions, p=2):
     return functions / np.linalg.norm(functions, ord=p, axis=0)
 
 
-def fuzzy_cover_to_filtered_complex(functions, max_dimension=1):
+@nb.njit(cache=True)
+def _nerve_dimension(functions, active, size):
+    if size > len(active):
+        return np.empty((0, size), dtype=np.int64), np.empty(0)
 
-    @nb.jit(nopython=True)
-    def _fuzzy_cover_to_filtered_complex_main_loop(
-        n_points, n, dimension, simplices_of_dimension, births_of_dimension
-    ):
-        r = dimension + 1
-        n_simplices = births_of_dimension.shape[0]
-        for k in range(n_simplices):
-
-            # build simplex
-            if k == 0:
-                simplex = np.arange(r)
-            else:
-                for i in range(r - 1, -1, -1):
-                    if simplex[i] != i + n - r:
-                        break
-                simplex[i] += 1
-                for j in range(i + 1, r):
-                    simplex[j] = simplex[j - 1] + 1
-
-            simplices_of_dimension[k] = simplex
-
-            for x_index in range(n_points):
-                birth_according_to_x = min(functions[simplex, x_index])
-                births_of_dimension[k] = max(
-                    birth_according_to_x, births_of_dimension[k]
-                )
-
-    n_cover_elements = functions.shape[0]
     n_points = functions.shape[1]
+    points = np.empty((size + 1, n_points), dtype=np.int64)
+    memberships = np.empty((size + 1, n_points))
+    counts = np.empty(size + 1, dtype=np.int64)
+    vertices = np.full(size, -1, dtype=np.int64)
+    points[0] = np.arange(n_points)
+    memberships[0] = np.inf
+    counts[0] = n_points
+    simplices = nb.typed.List.empty_list(nb.types.int64[::1])
+    births = nb.typed.List.empty_list(nb.types.float64)
+    depth = 0
+    while depth >= 0:
+        vertex = vertices[depth] + 1
+        if vertex > len(active) - size + depth:
+            depth -= 1
+            continue
+        vertices[depth] = vertex
+        length = 0
+        birth = 0.0
+        for i in range(counts[depth]):
+            point = points[depth, i]
+            value = functions[active[vertex], point]
+            if value > 0:
+                membership = min(memberships[depth, i], value)
+                points[depth + 1, length] = point
+                memberships[depth + 1, length] = membership
+                length += 1
+                birth = max(birth, membership)
+        if length:
+            if depth == size - 1:
+                simplices.append(vertices.copy())
+                births.append(birth)
+            else:
+                depth += 1
+                vertices[depth] = vertex
+                counts[depth] = length
 
-    births = []
+    simplex_array = np.empty((len(births), size), dtype=np.int64)
+    birth_array = np.empty(len(births))
+    for i in range(len(births)):
+        simplex_array[i] = active[simplices[i]]
+        birth_array[i] = births[i]
+    return simplex_array, birth_array
+
+
+def fuzzy_cover_to_filtered_complex(functions, max_dimension=1):
+    active = np.flatnonzero((functions > 0).any(axis=1))
     simplices = []
-
-    for dimension in range(max_dimension + 1):
-        n_simplices = comb(n_cover_elements, dimension + 1, exact=True)
-        simplices_of_dimension = np.zeros((n_simplices, dimension + 1), dtype=int)
-        births_of_dimension = np.full(n_simplices, -1, dtype=float)
-
-        _fuzzy_cover_to_filtered_complex_main_loop(
-            n_points,
-            n_cover_elements,
-            dimension,
-            simplices_of_dimension,
-            births_of_dimension,
-        )
-
-        # filter out simplices that never appeared
-        simplices_of_dimension = simplices_of_dimension[births_of_dimension != -1]
-        births_of_dimension = births_of_dimension[births_of_dimension != -1]
-
-        simplices.append(simplices_of_dimension)
-        births.append(births_of_dimension)
-
+    births = []
+    for size in range(1, max_dimension + 2):
+        dimension_simplices, dimension_births = _nerve_dimension(functions, active, size)
+        simplices.append(dimension_simplices)
+        births.append(dimension_births)
     return FilteredComplex(simplices, births)
 
 
 def fuzzy_cover_from_kmeans(pointcloud, n_clusters, seed=None):
     clusterer = KMeans(n_clusters=n_clusters, n_init="auto", random_state=seed)
-    clustering_labels = np.array(clusterer.fit_predict(pointcloud)).reshape(-1, 1)
-
-    # print(np.sort(np.unique(clusterer.labels_, return_counts=True)[1]))
-
-    encoder = OneHotEncoder(sparse_output=False)
-    clustering_as_function_to_simplex = encoder.fit_transform(clustering_labels).T
-
-    return clustering_as_function_to_simplex
+    labels = clusterer.fit_predict(pointcloud)
+    cover = np.zeros((n_clusters, len(labels)))
+    cover[labels, np.arange(len(labels))] = 1
+    return cover
 
 
 def fuzzy_cover_from_fuzzycmeans(pointcloud, n_clusters, seed=None):
+    try:
+        import skfuzzy
+    except ImportError as exc:
+        raise ImportError(
+            "Fuzzy c-means requires scikit-fuzzy. Install shapediscover[extras]."
+        ) from exc
+
+    init = np.random.default_rng(seed).random((n_clusters, len(pointcloud)))
+    init /= init.sum(axis=0)
     _, fuzzy_clustering, _, _, _, _, _ = skfuzzy.cluster.cmeans(
-        pointcloud.T, n_clusters, 2, error=0.005, maxiter=1000, init=None
+        pointcloud.T, n_clusters, 2, error=0.005, maxiter=1000, init=init
     )
     return simplex_to_psimplex_numpy(fuzzy_clustering,p=float("inf"))
 
@@ -253,8 +272,27 @@ def fuzzy_cover_to_weighted_edges(
     return edges, weights
 
 
-def threshold_fuzzy_cover(functions, threshold):
-    thresholded = np.where(functions < threshold, 0, 1)
+def threshold_fuzzy_cover(functions, threshold, *, sample_major=False):
+    transpose_result = sample_major
+    if sample_major and np.ndim(threshold):
+        transposed = getattr(functions, "T", None)
+        if transposed is None:
+            threshold = np.atleast_2d(threshold).T
+        else:
+            functions = transposed
+            transpose_result = False
+    comparison = type(functions).__lt__
+    if comparison in (list.__lt__, tuple.__lt__):
+        functions = np.asarray(functions)
+    try:
+        below_threshold = functions < threshold
+    except TypeError:
+        if comparison is not object.__lt__:
+            raise
+        below_threshold = np.asarray(functions) < threshold
+    thresholded = np.where(below_threshold, 0, 1)
+    if transpose_result:
+        thresholded = thresholded.T
     non_zero_indices = np.any(thresholded, axis=1)
     return thresholded[non_zero_indices], non_zero_indices
 
