@@ -3,9 +3,7 @@ import numpy as np
 import matplotlib.pyplot as plt
 import itertools
 import gudhi
-import glasbey
 from sklearn.preprocessing import LabelEncoder
-from pyvis.network import Network
 
 from .fuzzy_cover import (
     fuzzy_cover_to_filtered_complex,
@@ -374,6 +372,14 @@ def plot_nerve(
         edges = []
 
     if interactive:
+        try:
+            import glasbey
+            from pyvis.network import Network
+        except ImportError as exc:
+            raise ImportError(
+                "Interactive nerve plots require pyvis and glasbey. Install shapediscover[viz]."
+            ) from exc
+
         if -1 in labels:
             colors = ["grey"] + glasbey.create_palette(palette_size=len(classes) - 1)
         else:

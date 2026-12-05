@@ -12,11 +12,28 @@ See [[SLH, ICML25]](#1) for background on _cover learning_ and _topological infe
 
 Basic installation:
 
-```pip install .```
+```sh
+pip install .
+```
 
 Some examples require extra libraries that can be installed with:
 
-```pip install ".[extras]"```
+```sh
+pip install ".[extras]"
+```
+
+### OpenMP on macOS
+
+If a fit crashes because the process loads multiple OpenMP runtimes, run Python with PyTorch's OpenMP runtime. For a PyTorch wheel that bundles the runtime:
+
+```sh
+torch_lib=$(python -c 'from importlib.util import find_spec; from pathlib import Path; print(Path(find_spec("torch").origin).parent / "lib")')
+DYLD_LIBRARY_PATH="$torch_lib" python your_script.py
+```
+
+Set the library path in the shell that starts Python. macOS can remove this variable when it starts a new shell.
+
+ShapeDiscover does not set Numba's threading layer. Do not use Numba's `workqueue` layer for concurrent fits.
 
 ## Examples
 
@@ -45,7 +62,8 @@ plt.show()
 
 ### Visualization
 
-We visualize the MNIST handwritten digits dataset.
+This example visualizes the MNIST handwritten digits dataset.
+Install the optional dependencies with `pip install ".[extras,viz]"`.
 
 ```python
 from shapediscover import plot_nerve
