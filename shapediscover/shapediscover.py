@@ -1,6 +1,9 @@
+from operator import index
+
 import torch
 import numpy as np
 import time
+from sklearn.utils.validation import check_array
 
 from .parametric_fuzzy_cover import (
     PointCloudFunction,
@@ -10,6 +13,7 @@ from .parametric_fuzzy_cover import (
 )
 from .fuzzy_cover import (
     FuzzyCoverLossFunction,
+    _normalize_seed,
     fuzzy_cover_from_kmeans,
     fuzzy_cover_from_fuzzycmeans,
     fuzzy_cover_to_filtered_complex,
@@ -91,21 +95,29 @@ class ShapeDiscover:
         n_saved_iterations=0,
         verbose=True,
         plot_loss_curve=True,
-        # TODO: use random_state and numpyu.random.RandomState object
         seed=0,
     ):
 
-        torch.manual_seed(seed)
+        accept_sparse = self._graph_algorithm == "umap" and self._model != "pointcloud_nn"
+        if getattr(X, "dtype", None) is None and hasattr(X, "__array__") and not hasattr(X, "dtypes"):
+            X = np.asarray(X)
+        kind = getattr(getattr(X, "dtype", None), "kind", None)
+        dtype = float if kind in ("U", "S") else "numeric"
+        X = check_array(X, accept_sparse="csr" if accept_sparse else False, dtype=dtype)
 
         if verbose:
             print("pointcloud shape:", X.shape)
 
         # 0. Preprocessing: knn graph
         time_start = time.time()
+        try:
+            knn = index(self._knn)
+        except TypeError as exc:
+            raise ValueError("knn must be an integer.") from exc
+        seed = _normalize_seed(seed)
         graph = graph_from_pointcloud(
-            X, n_neighbors=self._knn, algorithm=self._graph_algorithm
+            X, n_neighbors=min(knn, X.shape[0]), algorithm=self._graph_algorithm, random_state=seed
         )
-        laplacian_eigenmaps = None
         self.graph_ = graph
         time_end = time.time()
         if verbose:
@@ -113,31 +125,33 @@ class ShapeDiscover:
 
         n_points = graph.n_vertices()
 
-        if n_saved_iterations > 0:
-            save_output_at_iterations = list(
-                range(0, self._n_max_iter, int(self._n_max_iter / n_saved_iterations))
-            )
+        snapshot_budget = min(max(0, n_saved_iterations), max(0, self._n_max_iter))
+        n_snapshots = int(snapshot_budget)
+        if n_snapshots == snapshot_budget:
+            snapshot_iterations = {
+                i * self._n_max_iter // n_snapshots for i in range(n_snapshots)
+            }
+        else:
+            snapshot_iterations = range(0, self._n_max_iter, int(self._n_max_iter / snapshot_budget))
 
         # 1. Compute initialization
+        time_start = time.time()
+        if self._model == "graph_nn" or self._initialization_algorithm in (
+            "spectral_clustering", "spectral_fuzzy_clustering"
+        ):
+            laplacian_eigenmaps = graph.laplacian_eigenfunctions(
+                self._n_eigenfunctions, random_state=seed
+            )
         if self._initialization_algorithm != "random":
-            time_start = time.time()
             if self._initialization_algorithm == "kmeans":
                 clustering = fuzzy_cover_from_kmeans(
                     X, n_clusters=self._n_cover, seed=seed
                 )
             elif self._initialization_algorithm == "spectral_clustering":
-                if not laplacian_eigenmaps:
-                    laplacian_eigenmaps = graph.laplacian_eigenfunctions(
-                        self._n_eigenfunctions
-                    )
                 clustering = fuzzy_cover_from_kmeans(
                     laplacian_eigenmaps, n_clusters=self._n_cover, seed=seed
                 )
             elif self._initialization_algorithm == "spectral_fuzzy_clustering":
-                if not laplacian_eigenmaps:
-                    laplacian_eigenmaps = graph.laplacian_eigenfunctions(
-                        self._n_eigenfunctions
-                    )
                 clustering = fuzzy_cover_from_fuzzycmeans(
                     laplacian_eigenmaps, n_clusters=self._n_cover, seed=seed
                 )
@@ -150,7 +164,7 @@ class ShapeDiscover:
         # 2. Construct optimizable partition of unity
         if self._model == "set_function":
             if self._initialization_algorithm == "random":
-                vector_valued_function = SetFunction(n_points, self._n_cover)
+                vector_valued_function = SetFunction(n_points, self._n_cover, seed=seed)
             else:
                 vector_valued_function = SetFunction(
                     n_points, self._n_cover, initialization=clustering
@@ -158,26 +172,23 @@ class ShapeDiscover:
         elif self._model == "pointcloud_nn":
             if not self._inner_layer_widths:
                 self._inner_layer_widths = [self._n_cover]
-            vector_valued_function = PointCloudFunction(
-                X, self._n_cover, inner_layer_widths=self._inner_layer_widths
-            )
+            with torch.random.fork_rng(devices=[]):
+                torch.random.default_generator.manual_seed(seed)
+                vector_valued_function = PointCloudFunction(
+                    X, self._n_cover, inner_layer_widths=self._inner_layer_widths
+                )
         elif self._model == "graph_nn":
             if not self._inner_layer_widths:
                 n_inner_layers = 2
                 self._inner_layer_widths = [
                     self._n_cover for _ in range(n_inner_layers)
                 ]
-            if not laplacian_eigenmaps:
-                laplacian_eigenmaps = graph.laplacian_eigenfunctions(
-                    self._n_eigenfunctions
+            with torch.random.fork_rng(devices=[]):
+                torch.random.default_generator.manual_seed(seed)
+                vector_valued_function = GraphFunction(
+                    graph, laplacian_eigenmaps, self._n_cover,
+                    inner_layer_widths=self._inner_layer_widths,
                 )
-            node_features = laplacian_eigenmaps
-            vector_valued_function = GraphFunction(
-                graph,
-                node_features,
-                self._n_cover,
-                inner_layer_widths=self._inner_layer_widths,
-            )
         partition_of_unity = PartitionOfUnity(vector_valued_function)
         self.model_ = partition_of_unity
 
@@ -260,9 +271,8 @@ class ShapeDiscover:
             loss.backward()
             optimizer.step()
 
-            if n_saved_iterations > 0:
-                if iteration_number in save_output_at_iterations:
-                    historical_outputs.append(current_pfuzzy_cover.detach().numpy())
+            if iteration_number in snapshot_iterations:
+                historical_outputs.append(current_pfuzzy_cover.detach().numpy())
 
             if self._early_stop and early_stopper.early_stop():
                 break
@@ -280,6 +290,10 @@ class ShapeDiscover:
         self.precover_ = last_pfuzzy_cover.detach().numpy()
         output_cover = simplex_to_psimplex(last_pfuzzy_cover, p=float("inf"))
         self.cover_ = output_cover.detach().numpy()
+        self.simplex_tree_ = None
+        self.persistence_diagram_ = None
+        self.gudhi_persistence_diagram_ = None
+        return self
 
     def fit_persistence(self, max_dimension=1, clique_complex=False, verbose=True):
         if self.cover_ is None:
@@ -303,7 +317,9 @@ class ShapeDiscover:
             print("time create simplicial complex", time_end - time_start)
 
         time_start = time.time()
-        self.gudhi_persistence_diagram_ = simplex_tree.persistence()
+        self.gudhi_persistence_diagram_ = simplex_tree.persistence(
+            persistence_dim_max=simplex_tree.dimension() <= max_dimension
+        )
         self.persistence_diagram_ = [
             np.array(simplex_tree.persistence_intervals_in_dimension(i))
             for i in range(max_dimension + 1)
@@ -450,7 +466,9 @@ class FuzzyCoverPersistence:
                 X, max_dimension=self._max_dimension + 1
             ).to_simplex_tree(log_normalization=self._log_rescaling)
 
-        gudhi_persistence_diagram = simplex_tree.persistence()
+        gudhi_persistence_diagram = simplex_tree.persistence(
+            persistence_dim_max=simplex_tree.dimension() <= self._max_dimension
+        )
         # persistence_diagram = [
         #    np.array(simplex_tree.persistence_intervals_in_dimension(i))
         #    for i in range(self._max_dimension + 1)

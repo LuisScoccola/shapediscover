@@ -1,11 +1,11 @@
 import tempfile
+from pathlib import Path
+
 import numpy as np
 import matplotlib.pyplot as plt
 import itertools
 import gudhi
-import glasbey
 from sklearn.preprocessing import LabelEncoder
-from pyvis.network import Network
 
 from .fuzzy_cover import (
     fuzzy_cover_to_filtered_complex,
@@ -320,64 +320,34 @@ def plot_nerve(
     plot_name=None,
 ):
 
-    positions, thresholded_fuzzy_cover = nerve_layout(cover, threshold, seed=seed)
-
-    # compute higher dimensional nerve to plot higher dimensional simplices
-    filtered_simplicial_complex = fuzzy_cover_to_filtered_complex(
-        thresholded_fuzzy_cover, max_dimension=max_dimension
-    )
-    middle_of_scale = 0.5  # used only in fuzzy cover taking binay values {0,1}
-    simplicial_complex = filtered_simplicial_complex.cut(middle_of_scale)
-
-    vertex_sizes = np.sum(thresholded_fuzzy_cover, axis=1)
-    # sqrt_sizes = np.sqrt(cover_sizes)
-    # vertex_radii = sqrt_sizes / np.max(sqrt_sizes)
-
-    if labels is not None:
-        fractions = fuzzy_cover_with_labels_to_fractions(
-            thresholded_fuzzy_cover, labels
-        )
-        label_encoder = LabelEncoder()
-        label_encoder.fit(labels)
-        classes = (
-            label_encoder.classes_
-            if not dummy_legend
-            else list(range(len(label_encoder.classes_)))
-        )
+    if interactive:
+        thresholded_fuzzy_cover, _ = threshold_fuzzy_cover(cover, threshold)
     else:
-        fractions = None
-        classes = None
+        positions, thresholded_fuzzy_cover = nerve_layout(cover, threshold, seed=seed)
 
-    # compute edge weights
-    at_least_one_point = 1
-    edges, intersection_sizes = fuzzy_cover_to_weighted_edges(
-        thresholded_fuzzy_cover, min_weight=at_least_one_point
-    )
-
-    intersection_sizes = np.array(intersection_sizes)
-
-    edge_weights = intersection_sizes
-    vertex_weights = vertex_sizes
-
-    n_vertices = len(vertex_weights)
-    # radius of node is propotional to log of cover element size
-    radii = np.log(vertex_weights + 1)
-    normalized_radii = radii / np.max(radii)
-
-    # width of edge is proportional to log of intersection size (scaled by *radius* of largest node)
-    edge_widths = np.log(edge_weights + 1)
-    normalized_edge_widths = edge_widths / np.max(radii)
-
-    if len(edge_weights) > 0:
-        edges = simplicial_complex[1]
-    else:
-        edges = []
+    n_vertices = len(thresholded_fuzzy_cover)
+    radii = np.log1p(thresholded_fuzzy_cover.sum(axis=1))
+    largest_radius = radii.max() if n_vertices else 1
+    normalized_radii = radii / largest_radius
 
     if interactive:
-        if -1 in labels:
-            colors = ["grey"] + glasbey.create_palette(palette_size=len(classes) - 1)
-        else:
-            colors = glasbey.create_palette(palette_size=len(classes))
+        try:
+            import glasbey
+            from pyvis.network import Network
+        except ImportError as exc:
+            raise ImportError(
+                "Interactive nerve plots require pyvis and glasbey. Install shapediscover[viz]."
+            ) from exc
+
+        fractions = None
+        if labels is not None and n_vertices:
+            fractions = fuzzy_cover_with_labels_to_fractions(thresholded_fuzzy_cover, labels)
+            classes = LabelEncoder().fit(labels).classes_
+            n_colors = np.count_nonzero(classes != -1)
+            palette = iter(glasbey.create_palette(palette_size=n_colors) if n_colors else [])
+            colors = ["grey" if label == -1 else next(palette) for label in classes]
+            if dummy_legend:
+                classes = range(len(classes))
 
         def _save_piechart(frac):
             _, ax = plt.subplots()
@@ -419,91 +389,37 @@ def plot_nerve(
             plt.close()
             return temp_file_path
 
-        n_vertices = len(vertex_weights)
-
-        # edges must be a list of tuples of ints
-        edges = [(int(i), int(j)) for i, j in edges]
-
-        vertex_labels = [ith_letter(i) for i in range(n_vertices)]
-
-        radius_scale = 60
-        edge_width_scale = 10
-        edge_length_scale = 0.1
-        legend_scale = 60
-        edges_smooth = True
-        filter_menu = False
-        show_physics = True
-        other_buttons = False
-        plot_width = "100%"
-        plot_height = "1200px"
-        neighborhood_highlight = False
-        labelHighlightBold = False
-        masses = np.full_like(np.log(vertex_weights), 1)
-
-        radii_in_plot = radius_scale * normalized_radii
-
-        lenghts = 1 / edge_weights
-        # lenghts = np.exp(-edge_weights)
-        normalized_edge_lengths = lenghts / np.max(lenghts)
-        edge_lengths_in_plot = edge_length_scale * normalized_edge_lengths
-
-        edge_widths_in_plot = edge_width_scale * normalized_edge_widths
-
-        pyvis_network = Network(
-            height=plot_height,
-            width=plot_width,
-            filter_menu=filter_menu,
-            neighborhood_highlight=neighborhood_highlight,
-            notebook=False,
-        )
-        # hack to hide labels: font_color="#10000000"
-
+        pyvis_network = Network(height="1200px", width="100%", cdn_resources="in_line")
         pyvis_network.force_atlas_2based()
+        pyvis_network.show_buttons(filter_=["physics"])
 
-        if show_physics:
-            pyvis_network.show_buttons(filter_=["physics"])
-        if other_buttons:
-            pyvis_network.show_buttons()
+        for i, radius in enumerate(normalized_radii):
+            style = {"shape": "dot"} if fractions is None else {
+                "shape": "image", "image": _save_piechart(fractions[i])
+            }
+            pyvis_network.add_node(i, label=ith_letter(i), size=60 * radius, labelHighlightBold=False, **style)
 
-        # if initial_positions:
-        #    for i, (label, position) in enumerate(zip(vertex_labels, initial_positions):
-        #        x = position[:, 0]
-        #        y = position[:, 1]
-        #        nt.add_node(i, x=x, y=y, label=label)
-        # else:
-        for i, (label, frac, radius, mass) in enumerate(
-            zip(vertex_labels, fractions, radii_in_plot, masses)
-        ):
+        if max_dimension >= 1:
+            edges, weights = fuzzy_cover_to_weighted_edges(thresholded_fuzzy_cover)
+            if len(weights):
+                lengths = 0.1 * weights.min() / weights
+                widths = 10 * np.log1p(weights) / largest_radius
+                for (i, j), length, width in zip(edges, lengths, widths):
+                    pyvis_network.add_edge(int(i), int(j), length=length, width=width, color="black", smooth=True)
+
+        if fractions is not None:
             pyvis_network.add_node(
-                i,
-                label=label,
-                shape="image",
-                image=_save_piechart(frac),
-                size=radius,
-                labelHighlightBold=labelHighlightBold,
-                mass=mass,
+                -1, x=0, y=0, shape="image", image=_save_plot_legend(classes, colors),
+                size=60, physics=False,
             )
 
-        for edge, length, width in zip(
-            edges, edge_lengths_in_plot, edge_widths_in_plot
-        ):
-            i, j = edge
-            pyvis_network.add_edge(
-                i, j, length=length, width=width, color="black", smooth=edges_smooth
-            )
-
-        pyvis_network.add_node(
-            -1,
-            x=0,
-            y=0,
-            shape="image",
-            image=_save_plot_legend(classes, colors),
-            size=legend_scale,
-            physics=False,
-        )
-
-        pyvis_network.show("visualizations/pyvis_test.html", notebook=False)
+        path = Path(f"{plot_name}.html" if plot_name else "visualizations/pyvis_test.html")
+        path.parent.mkdir(parents=True, exist_ok=True)
+        pyvis_network.show(str(path), notebook=False)
     else:
+        simplicial_complex = fuzzy_cover_to_filtered_complex(
+            thresholded_fuzzy_cover, max_dimension=max_dimension
+        ).cut(0.5)
         fig = plt.figure()
         ax = fig.gca()
 
@@ -512,25 +428,13 @@ def plot_nerve(
         )
 
         if plot_letters:
-            # cover_element_lable_offsets = [[-0.03, -0.03] for radius in normalized_radii]
-            # cover_element_lable_offsets = [[-0.08, -0.08] for radius in normalized_radii]
-            cover_element_lable_offsets = [[0 + 0.05, 0] for radius in normalized_radii]
-            # draw vertex labels
-            offsetted_positions = np.array(positions) + cover_element_lable_offsets
-            scatter_letters(
-                offsetted_positions,
-                [ith_letter(i) for i in range(n_vertices)],
-                ax,
-            )
+            scatter_letters(positions + [0.05, 0], [ith_letter(i) for i in range(n_vertices)], ax)
 
-        # make sure everything is in the plot
-        extra_margin = 0.5
-        xmin_plot = np.min(positions[:, 0])
-        xmax_plot = np.max(positions[:, 0])
-        ymin_plot = np.min(positions[:, 1])
-        ymax_plot = np.max(positions[:, 1])
-        plt.xlim([xmin_plot - extra_margin, xmax_plot + extra_margin])
-        plt.ylim([ymin_plot - extra_margin, ymax_plot + extra_margin])
+        if n_vertices:
+            xmin, ymin = positions.min(axis=0) - 0.5
+            xmax, ymax = positions.max(axis=0) + 0.5
+            ax.set_xlim(xmin, xmax)
+            ax.set_ylim(ymin, ymax)
 
         ax.axis("equal")
         ax.get_xaxis().set_ticks([])

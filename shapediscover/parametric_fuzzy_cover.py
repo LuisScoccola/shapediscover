@@ -1,7 +1,5 @@
 import torch
 import torch.nn as nn
-import torch_geometric
-import torch_geometric.nn as gnn
 import numpy as np
 
 
@@ -60,6 +58,14 @@ class GraphFunction(nn.Module):
     def __init__(self, graph, node_attributes, n_dimensions, inner_layer_widths):
         super().__init__()
 
+        try:
+            import torch_geometric
+            import torch_geometric.nn as gnn
+        except ImportError as exc:
+            raise ImportError(
+                "The graph_nn model requires torch-geometric. Install shapediscover[nn]."
+            ) from exc
+
         edge_indices, edge_attributes = torch_geometric.utils.from_scipy_sparse_matrix(
             graph.adjacency_matrix()
         )
@@ -111,7 +117,7 @@ class GraphFunction(nn.Module):
 
 
 class SetFunction(nn.Module):
-    def __init__(self, set_size, n_dimensions, initialization=None):
+    def __init__(self, set_size, n_dimensions, initialization=None, seed=None):
         """
             Implements an optimizable function defined on the set {1, ..., set_size} and taking values in R to the n_dimensions.
 
@@ -126,7 +132,7 @@ class SetFunction(nn.Module):
         super().__init__()
 
         if initialization is None:
-            initialization = np.random.random((n_dimensions, set_size))
+            initialization = np.random.default_rng(seed).random((n_dimensions, set_size))
 
         self._param = nn.Parameter(
             torch.tensor(initialization, dtype=torch.float32, requires_grad=True)

@@ -15,25 +15,30 @@ maintainers = [{ name = "Luis Scoccola", email = "luis.scoccola@gmail.com" }]
 requires-python = ">=3.10"
 
 dependencies = [
-    "numpy",
+    "numpy>=2",
     "scipy",
     "numba",
     "matplotlib",
     "scikit-learn",
     "torch",
     "umap-learn",
-    "glasbey",
-    "networkx",
-    "pyvis",
-    "torch_geometric",
-    "pandas",
     "gudhi",
     "fufpy",
 ]
 
 
 [project.optional-dependencies]
-extras = ["kmapper", "ripser", "torchvision", "scikit-fuzzy"]
+extras = ["kmapper", "ripser", "torchvision", "scikit-fuzzy", "pandas"]
+viz = ["pyvis", "glasbey", "networkx"]
+nn = ["torch-geometric"]
+test = ["pytest", "pandas"]
+
+[tool.setuptools.dynamic]
+version = { attr = "shapediscover._version.__version__" }
 
 [tool.setuptools.packages.find]
 include = ["shapediscover"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["examples"]
